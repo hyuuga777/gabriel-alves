@@ -1,64 +1,20 @@
 import { auth } from "@/lib/auth.config";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 
-const mockUsers = [
-    {
-        id: 'mock-1', name: 'Carlos Silva', email: 'carlos@gabrielalves.com', role: 'ALUNO', avatar: 'https://ui-avatars.com/api/?name=Carlos+Silva&background=random',
-        atribuicoes: [{ treino: { nome: 'Hipertrofia A' } }], assinaturas: { status: 'ATIVA' },
-        treinoLogs: [{ createdAt: new Date().toISOString() }, { createdAt: new Date(Date.now() - 86400000).toISOString() }]
-    },
-    {
-        id: 'mock-2', name: 'Ana Pereira', email: 'ana@gabrielalves.com', role: 'ALUNO', avatar: 'https://ui-avatars.com/api/?name=Ana+Pereira&background=random',
-        atribuicoes: [{ treino: { nome: 'Hipertrofia B' } }], assinaturas: { status: 'ATIVA' },
-        treinoLogs: [{ createdAt: new Date(Date.now() - 172800000).toISOString() }]
-    },
-    {
-        id: 'mock-3', name: 'Roberto Costa', email: 'roberto@gabrielalves.com', role: 'ALUNO', avatar: 'https://ui-avatars.com/api/?name=Roberto+Costa&background=random',
-        atribuicoes: [{ treino: { nome: 'Hipertrofia C' } }], assinaturas: { status: 'SUSPENSA' },
-        treinoLogs: []
-    },
-    {
-        id: 'mock-4', name: 'Julia Santos', email: 'julia@gabrielalves.com', role: 'ALUNO', avatar: 'https://ui-avatars.com/api/?name=Julia+Santos&background=random',
-        atribuicoes: [{ treino: { nome: 'Hipertrofia A' } }], assinaturas: { status: 'ATIVA' },
-        treinoLogs: Array(5).fill({ createdAt: new Date().toISOString() })
-    },
-    {
-        id: 'mock-5', name: 'Pedro Oliveira', email: 'pedro@gabrielalves.com', role: 'ALUNO', avatar: 'https://ui-avatars.com/api/?name=Pedro+Oliveira&background=random',
-        atribuicoes: [], assinaturas: { status: 'EXPIRADA' },
-        treinoLogs: []
-    },
-    {
-        id: 'mock-6', name: 'Mariana Lima', email: 'mariana@gabrielalves.com', role: 'ALUNO', avatar: 'https://ui-avatars.com/api/?name=Mariana+Lima&background=random',
-        atribuicoes: [{ treino: { nome: 'Hipertrofia B' } }], assinaturas: { status: 'ATIVA' },
-        treinoLogs: [{ createdAt: new Date().toISOString() }]
-    },
-    {
-        id: 'mock-7', name: 'Lucas Mendes', email: 'lucas@gabrielalves.com', role: 'ALUNO', avatar: 'https://ui-avatars.com/api/?name=Lucas+Mendes&background=random',
-        atribuicoes: [{ treino: { nome: 'Hipertrofia C' } }], assinaturas: { status: 'SUSPENSA' },
-        treinoLogs: []
-    }
-];
-
 export async function GET() {
     try {
-        let session;
-        try {
-            session = await auth();
-        } catch (e) {
-            console.error("Auth check failed in API, assuming dev mode fallback");
-            session = { user: { role: 'ADMIN' } } as any;
+        const session = await auth();
+        if (!session?.user?.id || session.user.role !== "ADMIN") {
+            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
-
-        // if (!session || session.user.role !== 'ADMIN') {
-        //     // Relaxed auth check for debugging when auth service itself is broken
-        // }
 
         const users = await prisma.user.findMany({
             where: {
                 role: 'ALUNO',
-                treinadorId: (session.user as any).id
+                treinadorId: session.user.id
             },
             include: {
                 atribuicoes: {
@@ -87,49 +43,51 @@ export async function GET() {
             }
         });
 
-        return NextResponse.json(users);
+        return NextResponse.json(users.map(user => ({
+            ...user,
+            assinatura: user.assinaturas[0] ?? null
+        })));
     } catch (error) {
-        console.error("[ADMIN_USERS_GET] Failed to fetch from DB, returning MOCK data", error);
-        // Fallback to localDb
-        const { getDb } = await import("@/lib/localDb");
-        const users = getDb().users;
-        if (users.length === 1) {
-            // First time it has only admin, merge with mock
-            return NextResponse.json([...users, ...mockUsers]);
-        }
-        return NextResponse.json(users);
+        console.error("[ADMIN_USERS_GET]", error);
+        return NextResponse.json({ error: "Não foi possível carregar os alunos." }, { status: 500 });
     }
 }
 
 export async function POST(req: Request) {
-    let requestBody: any = {};
+    let requestBody: unknown;
     try {
         requestBody = await req.json();
-    } catch (e) {
-        // Ignorar se body falhar
+    } catch {
+        return NextResponse.json({ error: "Corpo da requisição inválido." }, { status: 400 });
     }
 
     try {
-        let session;
-        try {
-            session = await auth();
-        } catch (e) {
-            console.error("Auth check failed in API POST, assuming dev mode fallback");
-            session = { user: { role: 'ADMIN' } } as any;
-        }
-
-        if (!session || (session.user as any).role !== 'ADMIN') {
+        const session = await auth();
+        if (!session?.user?.id || session.user.role !== "ADMIN") {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
-        const { name, email, password, telefone, planoId } = requestBody;
+        if (!requestBody || typeof requestBody !== "object") {
+            return NextResponse.json({ error: "Corpo da requisição inválido." }, { status: 400 });
+        }
 
-        if (!name || !email || !password) {
+        const { name, email, password, telefone, planoId } = requestBody as Record<string, unknown>;
+
+        if (
+            typeof name !== "string" || !name.trim() ||
+            typeof email !== "string" || !email.trim() ||
+            typeof password !== "string" || !password
+        ) {
             return NextResponse.json({ error: "Campos obrigatórios ausentes" }, { status: 400 });
         }
 
+        const normalizedEmail = email.trim().toLowerCase();
+        const normalizedName = name.trim();
+        const normalizedTelefone = typeof telefone === "string" && telefone.trim() ? telefone.trim() : null;
+        const normalizedPlanoId = typeof planoId === "string" && planoId.trim() ? planoId : null;
+
         const existingUser = await prisma.user.findUnique({
-            where: { email }
+            where: { email: normalizedEmail }
         });
 
         if (existingUser) {
@@ -139,32 +97,36 @@ export async function POST(req: Request) {
         const hashedPassword = await bcrypt.hash(password, 10);
 
         let dataFim = null;
-        if (planoId) {
+        if (normalizedPlanoId) {
             const plano = await prisma.plano.findUnique({
-                where: { id: planoId }
+                where: { id: normalizedPlanoId }
             });
 
-            if (plano) {
-                dataFim = new Date();
-                let meses = 1;
-                if (plano.intervalo === 'mensal') meses = 1;
-                else if (plano.intervalo === 'trimestral') meses = 3;
-                else if (plano.intervalo === 'semestral') meses = 6;
-                else if (plano.intervalo === 'anual') meses = 12;
-                dataFim.setMonth(dataFim.getMonth() + meses);
+            if (!plano) {
+                return NextResponse.json({ error: "Plano selecionado não encontrado." }, { status: 400 });
             }
+
+            const intervalMonths: Record<string, number> = {
+                mensal: 1,
+                trimestral: 3,
+                semestral: 6,
+                anual: 12
+            };
+            const months = intervalMonths[plano.intervalo.toLowerCase()] ?? 1;
+            dataFim = new Date();
+            dataFim.setMonth(dataFim.getMonth() + months);
         }
 
         const defaultDate = new Date();
 
         const user = await prisma.user.create({
             data: {
-                name,
-                email,
+                name: normalizedName,
+                email: normalizedEmail,
                 password: hashedPassword,
                 role: 'ALUNO',
-                telefone: telefone || null,
-                treinadorId: (session.user as any).id,
+                telefone: normalizedTelefone,
+                treinadorId: session.user.id,
                 alunoProfile: {
                     create: {
                         dataNascimento: defaultDate,
@@ -175,36 +137,26 @@ export async function POST(req: Request) {
                         objetivos: "[]",
                     }
                 },
-                assinaturas: planoId ? {
+                assinaturas: normalizedPlanoId ? {
                     create: {
-                        planoId,
+                        planoId: normalizedPlanoId,
                         status: 'ATIVA',
                         dataInicio: new Date(),
                         dataFim,
-                        treinadorId: (session.user as any).id
+                        treinadorId: session.user.id
                     }
                 } : undefined
             }
         });
 
-        return NextResponse.json(user);
-    } catch (error: any) {
+        return NextResponse.json(user, { status: 201 });
+    } catch (error) {
         console.error("[ADMIN_USERS_POST]", error);
-        
-        const { getDb, saveDb } = await import("@/lib/localDb");
-        const db = getDb();
-        
-        const newUser = {
-            id: 'mock-' + Date.now().toString(),
-            name: requestBody.name || "Aluno Mockado",
-            email: requestBody.email || "mock@simulado.com",
-            role: "ALUNO",
-            assinaturas: { status: "ATIVA", plano: { nome: requestBody.planoId ? "Plano Mock" : "Sem Plano" } },
-            treinoLogs: []
-        };
-        db.users.unshift(newUser);
-        saveDb(db);
 
-        return NextResponse.json(newUser);
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+            return NextResponse.json({ error: "E-mail já está sendo utilizado" }, { status: 409 });
+        }
+
+        return NextResponse.json({ error: "Não foi possível cadastrar o aluno." }, { status: 500 });
     }
 }

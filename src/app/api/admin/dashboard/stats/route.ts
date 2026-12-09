@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { auth } from '@/lib/auth';
-import { getDb } from '@/lib/localDb';
 
 export async function GET() {
     try {
@@ -148,37 +147,10 @@ export async function GET() {
         });
 
     } catch (error) {
-        console.error('Error fetching dashboard stats (likely DB connection), using mock fallback:', error);
-        
-        // Return mock data for development so the aesthetics can still be reviewed
-        const db = getDb();
-        const activeUsersCount = db.users?.filter((u: any) => u.role === 'ALUNO' && u.status !== 'EXCLUIDA' && u.status !== 'EXCLUIDO').length || 0;
-
-        const today = new Date();
-        const mockRevenue = [];
-        for (let i = 5; i >= 0; i--) {
-            const d = new Date(today);
-            d.setMonth(d.getMonth() - i);
-            const monthKey = d.toLocaleString('pt-BR', { month: 'short' });
-            mockRevenue.push({
-                name: monthKey.charAt(0).toUpperCase() + monthKey.slice(1),
-                value: i === 0 ? 300 : 0 // Simulando algo pequeno
-            });
-        }
-
-        return NextResponse.json({
-            kpis: {
-                activeStudents: activeUsersCount,
-                totalRevenue: 300,
-                pendingAssessments: 0,
-                latePayments: 0
-            },
-            revenueChart: mockRevenue,
-            activities: [
-                { id: '1', type: 'workout', user: 'Carlos Silva', avatar: null, description: 'Concluiu o treino: Superiores A', time: new Date().toISOString(), status: 'success' },
-                { id: '2', type: 'payment', user: 'Ana Paula', avatar: null, description: 'Pagamento de R$ 149,90 aprovado', time: new Date(Date.now() - 3600000).toISOString(), status: 'success' },
-                { id: '3', type: 'evaluation', user: 'Roberto Santos', avatar: null, description: 'Nova avaliação física (Bioimpedância)', time: new Date(Date.now() - 7200000).toISOString(), status: 'info' }
-            ]
-        });
+        console.error('Error fetching dashboard stats:', error);
+        return NextResponse.json(
+            { error: 'Não foi possível carregar as métricas do painel.' },
+            { status: 500 }
+        );
     }
 }

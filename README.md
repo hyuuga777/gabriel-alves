@@ -61,7 +61,7 @@ Plataforma completa de assessoria esportiva e consultoria fitness de alta perfor
 ### Backend
 - **Next.js API Routes** - Endpoints serverless
 - **Prisma ORM** - Database toolkit
-- **PostgreSQL** - Banco de dados relacional
+- **MySQL/MariaDB** - Banco de dados relacional
 - **NextAuth.js** - Autenticação segura
 - **Zod** - Validação de schemas
 
@@ -76,7 +76,7 @@ Plataforma completa de assessoria esportiva e consultoria fitness de alta perfor
 
 ### Pré-requisitos
 - Node.js 18+
-- PostgreSQL 14+
+- MySQL 8+ ou MariaDB compatível com Prisma
 - npm ou yarn
 
 ### Instalação
@@ -94,7 +94,7 @@ cp env.example.txt .env
 # - Credenciais de upload
 
 # 3. Configure o banco de dados
-npx prisma migrate dev
+npx prisma db push
 
 # 4. (Opcional) Adicione dados iniciais
 npx prisma db seed
@@ -226,11 +226,12 @@ Ver: [FORMULAS_TEAM_ALVES.md](./FORMULAS_TEAM_ALVES.md)
 | ADR | Decisão | Status |
 |-----|---------|--------|
 | [0001](./docs/adr/0001-nextjs-full-stack-framework.md) | Next.js como Framework Full-Stack | ✅ Aceito |
-| [0002](./docs/adr/0002-postgresql-supabase-database.md) | PostgreSQL via Supabase | ✅ Aceito |
+| [0002](./docs/adr/0002-postgresql-supabase-database.md) | PostgreSQL via Supabase | 🗄️ Supersedido pelo ADR-0007 |
 | [0003](./docs/adr/0003-prisma-orm.md) | Prisma como ORM | ✅ Aceito |
 | [0004](./docs/adr/0004-mercado-pago-payment-gateway.md) | Mercado Pago como Gateway | ✅ Aceito |
 | [0005](./docs/adr/0005-nextauth-authentication.md) | NextAuth.js para Autenticação | ✅ Aceito |
 | [0006](./docs/adr/0006-multi-tenancy-strategy.md) | Estratégia de Multi-tenancy | ⚠️ Em Revisão |
+| [0007](./docs/adr/0007-mysql-hostinger-database.md) | MySQL como Banco Principal | ✅ Aceito |
 
 ---
 

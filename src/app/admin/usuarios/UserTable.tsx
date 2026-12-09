@@ -4,7 +4,6 @@ import { useState } from 'react';
 import {
     Search,
     Filter,
-    MoreVertical,
     Edit2,
     Trash2,
     UserPlus,
@@ -16,12 +15,16 @@ import {
     Save
 } from 'lucide-react';
 import { deleteUser, createUser, updateUser } from './actions';
-import { Role } from '@prisma/client';
+import type { Role } from '@prisma/client';
+
+type UserActionResult =
+    | { success: true }
+    | { success: false; message: string };
 
 interface User {
     id: string;
     name: string | null;
-    email: string;
+    email: string | null;
     role: Role;
     avatar: string | null;
     telefone: string | null;
@@ -39,22 +42,35 @@ export function UserTable({ initialUsers }: UserTableProps) {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
     const [selectedUser, setSelectedUser] = useState<User | null>(null);
+    const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [formError, setFormError] = useState<string | null>(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
     const filteredUsers = users.filter(user => {
         const matchesSearch = (user.name?.toLowerCase() || '').includes(searchTerm.toLowerCase()) ||
-            user.email.toLowerCase().includes(searchTerm.toLowerCase());
+            (user.email?.toLowerCase() || '').includes(searchTerm.toLowerCase());
         const matchesRole = filterRole === 'Todos' || user.role === filterRole;
         return matchesSearch && matchesRole;
     });
 
     const handleDelete = async (id: string) => {
         if (confirm('Tem certeza que deseja excluir este usuário?')) {
-            await deleteUser(id);
-            setUsers(users.filter(u => u.id !== id));
+            setErrorMessage(null);
+            try {
+                const result: UserActionResult = await deleteUser(id);
+                if (!result.success) {
+                    setErrorMessage(result.message);
+                    return;
+                }
+                setUsers((currentUsers) => currentUsers.filter((user) => user.id !== id));
+            } catch {
+                setErrorMessage('Não foi possível excluir o usuário. Tente novamente.');
+            }
         }
     };
 
     const handleOpenModal = (user?: User) => {
+        setFormError(null);
         if (user) {
             setSelectedUser(user);
             setIsEditing(true);
@@ -67,20 +83,29 @@ export function UserTable({ initialUsers }: UserTableProps) {
 
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        const formData = new FormData(e.currentTarget);
+        if (isSubmitting) return;
 
-        if (isEditing && selectedUser) {
-            await updateUser(selectedUser.id, formData);
-        } else {
-            await createUser(formData);
+        const formData = new FormData(e.currentTarget);
+        setFormError(null);
+        setIsSubmitting(true);
+
+        try {
+            const result: UserActionResult = isEditing && selectedUser
+                ? await updateUser(selectedUser.id, formData)
+                : await createUser(formData);
+
+            if (!result.success) {
+                setFormError(result.message);
+                return;
+            }
+
+            window.location.reload();
+        } catch {
+            setFormError('Não foi possível salvar o usuário. Tente novamente.');
+        } finally {
+            setIsSubmitting(false);
         }
 
-        // Em um cenário real, deveríamos atualizar o estado local ou revalidar
-        // Para simplificar, vamos apenas fechar o modal. O usuário verá os dados
-        // atualizados ao recarregar ou se usarmos revalidatePath do Next.js 14+
-        // que já está em actions.ts.
-        window.location.reload();
-        setIsModalOpen(false);
     };
 
     const getRoleBadge = (role: Role) => {
@@ -96,6 +121,12 @@ export function UserTable({ initialUsers }: UserTableProps) {
 
     return (
         <div className="space-y-4">
+            {errorMessage && (
+                <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+                    {errorMessage}
+                </p>
+            )}
+
             {/* Header / Actions */}
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div className="flex flex-col md:flex-row gap-4 flex-1 w-full">
@@ -176,7 +207,7 @@ export function UserTable({ initialUsers }: UserTableProps) {
                         <div className="mt-6 space-y-3 relative z-10">
                             <div className="flex items-center gap-3 text-sm text-gray-400 bg-black/30 p-2 rounded-lg border border-white/5">
                                 <Mail className="w-4 h-4 text-primary/40 flex-shrink-0" />
-                                <span className="truncate font-medium">{user.email}</span>
+                                <span className="truncate font-medium">{user.email || 'Sem e-mail'}</span>
                             </div>
                             {user.telefone && (
                                 <div className="flex items-center gap-3 text-sm text-gray-400 bg-black/30 p-2 rounded-lg border border-white/5">
@@ -221,13 +252,23 @@ export function UserTable({ initialUsers }: UserTableProps) {
                                     {isEditing ? 'Atualizar informações do registro' : 'Cadastrar novo acesso na plataforma'}
                                 </p>
                             </div>
-                            <button onClick={() => setIsModalOpen(false)} className="p-2 text-gray-400 hover:text-white transition-all">
+                            <button
+                                type="button"
+                                aria-label="Fechar"
+                                onClick={() => setIsModalOpen(false)}
+                                className="p-2 text-gray-400 hover:text-white transition-all"
+                            >
                                 <X className="w-6 h-6" />
                             </button>
                         </div>
 
                         {/* Form */}
                         <form onSubmit={handleSubmit} className="p-6 space-y-4">
+                            {formError && (
+                                <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+                                    {formError}
+                                </p>
+                            )}
                             <div className="space-y-1.5">
                                 <label className="text-[10px] font-black text-gray-500 uppercase tracking-[0.2em] italic ml-1">Nome Completo</label>
                                 <div className="relative">
@@ -307,10 +348,11 @@ export function UserTable({ initialUsers }: UserTableProps) {
                             <div className="pt-4">
                                 <button
                                     type="submit"
+                                    disabled={isSubmitting}
                                     className="w-full bg-primary text-black py-3 rounded-xl font-black uppercase italic flex items-center justify-center gap-2 hover:bg-primary/90 transition-all shadow-xl hover:shadow-primary/20 active:scale-[0.98]"
                                 >
                                     <Save className="w-5 h-5" />
-                                    {isEditing ? 'Salvar Alterações' : 'Criar Usuário'}
+                                    {isSubmitting ? 'Salvando...' : isEditing ? 'Salvar Alterações' : 'Criar Usuário'}
                                 </button>
                             </div>
                         </form>

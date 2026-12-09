@@ -2,7 +2,7 @@
 
 ## Status
 
-✅ Aceito
+🗄️ Supersedido pelo ADR-0007
 
 ## Data
 

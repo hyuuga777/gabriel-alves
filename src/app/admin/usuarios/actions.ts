@@ -1,116 +1,162 @@
 'use server';
 
-import { prisma } from "@/lib/prisma";
-import { revalidatePath } from "next/cache";
-import { Role } from "@prisma/client";
-import bcrypt from "bcryptjs";
+import { auth } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { Prisma, Role } from '@prisma/client';
+import { revalidatePath } from 'next/cache';
+import bcrypt from 'bcryptjs';
+import { z } from 'zod';
 
-export async function getUsers() {
-    try {
-        return await prisma.user.findMany({
-            orderBy: { createdAt: 'desc' },
-            select: {
-                id: true,
-                name: true,
-                email: true,
-                role: true,
-                avatar: true,
-                telefone: true,
-                createdAt: true,
-            }
-        });
-    } catch(e) {
-        console.error('Prisma failed in getUsers action', e);
-        const { getDb } = await import("@/lib/localDb");
-        return getDb().users;
-    }
+const userFieldsSchema = z.object({
+    name: z.string().trim().min(1, 'Informe o nome.').max(120, 'O nome deve ter até 120 caracteres.'),
+    email: z.string().trim().email('Informe um e-mail válido.').max(254).transform((email) => email.toLowerCase()),
+    role: z.enum(Role),
+    telefone: z.string().trim().max(30, 'O telefone deve ter até 30 caracteres.').transform((telefone) => telefone || null),
+});
+
+const createUserSchema = userFieldsSchema.extend({
+    password: z.string().min(1, 'Informe a senha.').max(128, 'A senha deve ter até 128 caracteres.'),
+});
+
+const updateUserSchema = userFieldsSchema.extend({
+    password: z.string().max(128, 'A senha deve ter até 128 caracteres.'),
+});
+
+const userSelect = {
+    id: true,
+    name: true,
+    email: true,
+    role: true,
+    avatar: true,
+    telefone: true,
+    createdAt: true,
+} satisfies Prisma.UserSelect;
+
+type UserListItem = Prisma.UserGetPayload<{ select: typeof userSelect }>;
+
+export type UserActionResult =
+    | { success: true }
+    | { success: false; message: string };
+
+async function isAdmin(): Promise<boolean> {
+    const session = await auth();
+    return session?.user?.role === 'ADMIN';
 }
 
-export async function createUser(formData: FormData) {
+function validationMessage(error: z.ZodError): string {
+    return error.issues[0]?.message ?? 'Dados de usuário inválidos.';
+}
+
+export async function getUsers(): Promise<UserListItem[]> {
+    if (!(await isAdmin())) {
+        throw new Error('Acesso não autorizado.');
+    }
+
+    return prisma.user.findMany({
+        orderBy: { createdAt: 'desc' },
+        select: userSelect,
+    });
+}
+
+export async function createUser(formData: FormData): Promise<UserActionResult> {
+    if (!(await isAdmin())) {
+        return { success: false, message: 'Acesso não autorizado.' };
+    }
+
+    const parsed = createUserSchema.safeParse({
+        name: formData.get('name'),
+        email: formData.get('email'),
+        password: formData.get('password'),
+        role: formData.get('role'),
+        telefone: formData.get('telefone') ?? '',
+    });
+
+    if (!parsed.success) {
+        return { success: false, message: validationMessage(parsed.error) };
+    }
+
     try {
-        const name = formData.get('name') as string;
-        const email = formData.get('email') as string;
-        const password = formData.get('password') as string;
-        const role = formData.get('role') as Role;
-        const telefone = formData.get('telefone') as string;
-
-        const hashedPassword = await bcrypt.hash(password, 10);
-
         await prisma.user.create({
             data: {
-                name,
-                email,
-                password: hashedPassword,
-                role,
-                telefone,
-            }
+                name: parsed.data.name,
+                email: parsed.data.email,
+                password: await bcrypt.hash(parsed.data.password, 10),
+                role: parsed.data.role,
+                telefone: parsed.data.telefone,
+            },
         });
-    } catch(e) {
-        console.error('Prisma failed in createUser action', e);
-        const { getDb, saveDb } = await import("@/lib/localDb");
-        const db = getDb();
-        db.users.unshift({
-            id: 'mock-' + Date.now(),
-            name: formData.get('name') as string,
-            email: formData.get('email') as string,
-            role: formData.get('role') as string,
-            telefone: formData.get('telefone') as string,
-            createdAt: new Date().toISOString(),
-            status: 'ATIVA'
-        });
-        saveDb(db);
+    } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+            return { success: false, message: 'E-mail já está sendo utilizado.' };
+        }
+        throw error;
     }
 
     revalidatePath('/admin/usuarios');
+    return { success: true };
 }
 
-export async function updateUser(id: string, formData: FormData) {
+export async function updateUser(id: string, formData: FormData): Promise<UserActionResult> {
+    if (!(await isAdmin())) {
+        return { success: false, message: 'Acesso não autorizado.' };
+    }
+
+    if (!id.trim()) {
+        return { success: false, message: 'Usuário inválido.' };
+    }
+
+    const parsed = updateUserSchema.safeParse({
+        name: formData.get('name'),
+        email: formData.get('email'),
+        password: formData.get('password') ?? '',
+        role: formData.get('role'),
+        telefone: formData.get('telefone') ?? '',
+    });
+
+    if (!parsed.success) {
+        return { success: false, message: validationMessage(parsed.error) };
+    }
+
+    const data: Prisma.UserUpdateInput = {
+        name: parsed.data.name,
+        email: parsed.data.email,
+        role: parsed.data.role,
+        telefone: parsed.data.telefone,
+    };
+
+    if (parsed.data.password) {
+        data.password = await bcrypt.hash(parsed.data.password, 10);
+    }
+
     try {
-        const name = formData.get('name') as string;
-        const email = formData.get('email') as string;
-        const role = formData.get('role') as Role;
-        const telefone = formData.get('telefone') as string;
-        const password = formData.get('password') as string;
-
-        const data: any = {
-            name,
-            email,
-            role,
-            telefone,
-        };
-
-        if (password) {
-            data.password = await bcrypt.hash(password, 10);
-        }
-
         await prisma.user.update({
             where: { id },
             data,
         });
-    } catch(e) {
-         console.error('Prisma failed in updateUser action', e);
-         const { getDb, saveDb } = await import("@/lib/localDb");
-         const db = getDb();
-         const userIndex = db.users.findIndex((u: any) => u.id === id);
-         if (userIndex !== -1) {
-             db.users[userIndex] = { ...db.users[userIndex], name: formData.get('name'), email: formData.get('email'), role: formData.get('role'), telefone: formData.get('telefone') };
-             saveDb(db);
-         }
+    } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+            return { success: false, message: 'E-mail já está sendo utilizado.' };
+        }
+        throw error;
     }
+
     revalidatePath('/admin/usuarios');
+    return { success: true };
 }
 
-export async function deleteUser(id: string) {
-    try {
-        await prisma.user.delete({
-            where: { id },
-        });
-    } catch(e) {
-        console.error('Prisma failed in deleteUser action', e);
-        const { getDb, saveDb } = await import("@/lib/localDb");
-        const db = getDb();
-        db.users = db.users.filter((u: any) => u.id !== id);
-        saveDb(db);
+export async function deleteUser(id: string): Promise<UserActionResult> {
+    if (!(await isAdmin())) {
+        return { success: false, message: 'Acesso não autorizado.' };
     }
+
+    if (!id.trim()) {
+        return { success: false, message: 'Usuário inválido.' };
+    }
+
+    await prisma.user.delete({
+        where: { id },
+    });
+
     revalidatePath('/admin/usuarios');
+    return { success: true };
 }

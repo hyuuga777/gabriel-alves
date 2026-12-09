@@ -11,7 +11,6 @@ import {
   History,
   RotateCw,
   DollarSign,
-  ArrowUpRight,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -66,8 +65,8 @@ export default function AdminDashboard() {
         if (!res.ok) throw new Error('Falha ao buscar dados');
         const stats = await res.json();
         setData(stats);
-      } catch (err: any) {
-        setError(err.message);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Falha ao buscar dados');
       } finally {
         setLoading(false);
       }
@@ -213,8 +212,13 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          <div className="h-[380px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-[380px] w-full min-w-0">
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              minWidth={0}
+              initialDimension={{ width: 0, height: 380 }}
+            >
               <AreaChart data={data.revenueChart} margin={{ top: 20, right: 20, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
@@ -281,7 +285,7 @@ export default function AdminDashboard() {
                     <History className="w-10 h-10" />
                     <p className="text-xs font-bold uppercase tracking-widest">Sem registros</p>
                 </div>
-            ) : data.activities.map((a, idx) => {
+            ) : data.activities.map((a) => {
               const getConfig = (type: string) => {
                   switch(type) {
                       case 'payment': return { Icon: DollarSign, color: '#10b981' };
@@ -314,7 +318,7 @@ export default function AdminDashboard() {
             href="/admin/atividades"
             className="mt-8 w-full py-4 rounded-2xl bg-white/5 border border-white/5 text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground hover:bg-white/10 hover:text-white transition-all shadow-inner block text-center"
           >
-            Histórico Completo
+            Atividades Recentes
           </Link>
         </motion.div>
       </div>
