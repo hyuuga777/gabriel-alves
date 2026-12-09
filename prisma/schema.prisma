@@ -253,7 +253,7 @@ model Avaliacao {
 model FotoAvaliacao {
   id          String    @id @default(cuid())
   avaliacaoId String
-  url         String
+  url         String    @db.LongText
   tipo        String
   createdAt   DateTime  @default(now())
   avaliacao   Avaliacao @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
@@ -266,7 +266,7 @@ model Mensagem {
   remetenteId    String
   destinatarioId String
   conteudo       String
-  anexoUrl       String?
+  anexoUrl       String?  @db.LongText
   lida           Boolean  @default(false)
   createdAt      DateTime @default(now())
   destinatario   User     @relation("MensagensRecebidas", fields: [destinatarioId], references: [id], onDelete: Cascade)

@@ -4,7 +4,7 @@
 
 Este documento guia a verificacao funcional completa das paginas administrativas locais. A auditoria deve cobrir **cada botao, link, campo, filtro, seletor, modal, aba e acao clicavel**, e confirmar o resultado na interface e no banco quando houver persistencia.
 
-Atualizado em 08/12/2026 às 20:56 (America/Sao_Paulo). A auditoria segue em andamento; a sessao ADMIN local foi restabelecida e os testes continuam.
+Atualizado em 08/12/2026 às 22:40 (America/Sao_Paulo). As correções estruturais de código das áreas administrativas foram aplicadas e enviadas ao GitHub (`5ca3785`), e as contas `ADMIN` locais foram atualizadas no MySQL. Falta executar a validação interativa ao vivo no navegador + MySQL para as 9 páginas restantes.
 
 Escopo solicitado:
 
@@ -12,15 +12,15 @@ Escopo solicitado:
 |---|---|---|
 | Painel | `/admin/painel` | Passou — indicadores, gráfico, atividades, erro/retry e viewports verificados |
 | Usuarios | `/admin/usuarios` | Passou — validacoes, CRUD QA, confirmacao, persistencia e falhas de rede testados |
-| Alunos | `/admin/alunos` | Pendente |
-| Avaliacoes | `/admin/avaliacoes` | Pendente |
-| Treinos | `/admin/treinos` | Pendente |
-| Planos | `/admin/planos` | Pendente |
-| Exercicios | `/admin/exercicios` | Pendente |
-| Financeiro | `/admin/financeiro` | Pendente |
-| Inadimplencia | `/admin/inadimplencia` | Pendente |
-| Chat | `/admin/chat` | Pendente |
-| Configuracoes | `/admin/configuracoes` e `/admin/config` | Pendente |
+| Alunos | `/admin/alunos` | Corrigido no código — Pendente teste ao vivo (filtro, planos ativos, perfil e `PhotosTab` no MySQL) |
+| Avaliacoes | `/admin/avaliacoes` | Corrigido no código — Pendente teste ao vivo (serialização JSON e `observacoes` corrigidos) |
+| Treinos | `/admin/treinos` | Corrigido no código — Pendente teste ao vivo (`PUT` adicionado e mocks removidos) |
+| Planos | `/admin/planos` | Pendente teste ao vivo |
+| Exercicios | `/admin/exercicios` | Pendente teste ao vivo |
+| Financeiro | `/admin/financeiro` | Corrigido no código — Pendente teste ao vivo (`Ver todas as transações` conectado e mocks removidos) |
+| Inadimplencia | `/admin/inadimplencia` | Corrigido no código — Pendente teste ao vivo (auth bypass e `localDb` removidos) |
+| Chat | `/admin/chat` | Corrigido no código — Pendente teste ao vivo (anexo `Paperclip` conectado) |
+| Configuracoes | `/admin/configuracoes` e `/admin/config` | Corrigido no código — Pendente teste ao vivo (persistência real no MySQL via `/api/admin/config` e alteração de senha habilitada) |
 
 As paginas de detalhe abertas por esses fluxos tambem devem ser verificadas: perfil do aluno, detalhe do treino e modais relacionados.
 
@@ -258,14 +258,19 @@ Implementacoes: [configuracoes/page.tsx](../../src/app/admin/configuracoes/page.
 - [ ] Salvar, recarregar e verificar exatamente quais valores persistem; testar cancelar/voltar sem salvar.
 - [ ] Confirmar que `Alterar Senha` permanece desabilitado e registrar como indisponivel, nao como fluxo aprovado.
 
-**Ponto de atencao conhecido:** a tela atual salva nome e email no `localStorage`; idioma e notificacoes nao sao incluidos no salvamento e nao ha gravacao no banco. Registrar isso como limitacao/falha funcional, nao como persistencia de conta.
+**Ponto de atenção atualizado:** `/admin/config` foi migrado do `localStorage` para o endpoint `/api/admin/config` no MySQL (salvando nome, e-mail, idioma, notificações e alteração de senha criptografada). Validar agora em navegador o salvamento, recarregamento e troca de senha.
 
 ## Observacoes conhecidas a verificar
 
 - A contagem de usuarios locais variou durante a auditoria; preservar todos os registros sem identificacao QA e registrar cada contagem observada, sem assumir um baseline fixo.
-- As configuracoes atuais sao locais ao navegador e nao representam configuracao persistida no servidor.
-- O botao `Ver todas as transações` e o botao de anexo do chat aparentam nao ter acao associada no codigo atual; validar no navegador e abrir defeito se confirmado.
+- Os antigos bloqueios de código apontados anteriormente (`Ver todas as transações`, botão de anexo do chat e persistência de `/admin/config`) já foram implementados no código; resta validar o comportamento completo no navegador e no MySQL local.
 - Uma lista vazia pode ser correta quando nao existem registros `ALUNO`; criar fixtures sinteticas para testar os fluxos, sem reintroduzir dados ficticios como se fossem usuarios reais.
+
+## O que falta para concluir
+
+1. **Liberar o navegador para testes ao vivo:** manter o Google Chrome aberto com depuração remota ativada (`chrome://inspect/#remote-debugging`) e o servidor `http://localhost:3000` rodando.
+2. **Executar os testes pendentes (9 páginas):** `Alunos` (e as 8 abas de `/admin/alunos/[id]`), `Avaliacoes`, `Treinos`, `Planos`, `Exercicios`, `Financeiro`, `Inadimplencia`, `Chat` e `Configuracoes`, preenchendo as tabelas de evidências e validando a persistência no MySQL local.
+3. **Limpeza final:** remover os registros `QA-AAAA-MM-DD` criados durante a execução ao vivo e registrar a contagem final do banco.
 
 ## Criterio de conclusao
 

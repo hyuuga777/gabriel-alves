@@ -68,37 +68,65 @@ export function PhotosTab({ studentId }: PhotosTabProps) {
         void fetchPhotos();
     }, [fetchPhotos]);
 
-    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const compressImage = (file: File): Promise<string> => {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error('Erro ao ler arquivo'));
+            reader.onload = (event) => {
+                const src = event.target?.result as string;
+                if (!src) return reject(new Error('Arquivo vazio'));
+                const img = new Image();
+                img.onerror = () => resolve(src);
+                img.onload = () => {
+                    const maxDim = 1200;
+                    let { width, height } = img;
+                    if (width > maxDim || height > maxDim) {
+                        if (width > height) {
+                            height = Math.round((height * maxDim) / width);
+                            width = maxDim;
+                        } else {
+                            width = Math.round((width * maxDim) / height);
+                            height = maxDim;
+                        }
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) return resolve(src);
+                    ctx.drawImage(img, 0, 0, width, height);
+                    resolve(canvas.toDataURL('image/jpeg', 0.82));
+                };
+                img.src = src;
+            };
+            reader.readAsDataURL(file);
+        });
+    };
+
+    const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0] && studentId) {
             const file = e.target.files[0];
-            const reader = new FileReader();
-
-            reader.onload = async (event) => {
-                const base64Url = event.target?.result as string;
-                if (!base64Url) return;
-                setUploading(true);
-                setError(null);
-                try {
-                    const res = await fetch(`/api/admin/users/${studentId}/photos`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ url: base64Url, type: 'Evolução' }),
-                    });
-                    if (!res.ok) throw new Error('Erro ao salvar foto');
-                    const data = await res.json();
-                    if (data.photo) {
-                        setPhotos(prev => [data.photo, ...prev]);
-                    }
-                } catch (err) {
-                    console.error(err);
-                    setError('Não foi possível salvar a foto no banco de dados.');
-                } finally {
-                    setUploading(false);
-                    if (fileInputRef.current) fileInputRef.current.value = '';
+            setUploading(true);
+            setError(null);
+            try {
+                const base64Url = await compressImage(file);
+                const res = await fetch(`/api/admin/users/${studentId}/photos`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url: base64Url, type: 'Evolução' }),
+                });
+                if (!res.ok) throw new Error('Erro ao salvar foto');
+                const data = await res.json();
+                if (data.photo) {
+                    setPhotos(prev => [data.photo, ...prev]);
                 }
-            };
-
-            reader.readAsDataURL(file);
+            } catch (err) {
+                console.error(err);
+                setError('Não foi possível salvar a foto no banco de dados.');
+            } finally {
+                setUploading(false);
+                if (fileInputRef.current) fileInputRef.current.value = '';
+            }
         }
     };
 
