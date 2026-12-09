@@ -41,6 +41,8 @@ function AdminChatContent() {
     const [loadingContacts, setLoadingContacts] = useState(true);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const [pendingAttachment, setPendingAttachment] = useState<string | null>(null);
 
     // Fetch contacts
     useEffect(() => {
@@ -133,19 +135,23 @@ function AdminChatContent() {
 
     const handleSendMessage = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!newMessage.trim() || !selectedContact) return;
+        if ((!newMessage.trim() && !pendingAttachment) || !selectedContact) return;
 
+        const conteudoFinal = newMessage.trim() || 'Anexo enviado';
         const tempData: Message = {
             id: 'temp-' + Date.now(),
             remetenteId: 'me',
             destinatarioId: selectedContact.id,
-            conteudo: newMessage,
+            conteudo: conteudoFinal,
+            anexoUrl: pendingAttachment || undefined,
             lida: false,
             createdAt: new Date().toISOString()
         };
 
         setMessages(prev => [...prev, tempData]);
+        const attachmentToSend = pendingAttachment;
         setNewMessage('');
+        setPendingAttachment(null);
         setTimeout(() => inputRef.current?.focus(), 50);
 
         try {
@@ -154,7 +160,8 @@ function AdminChatContent() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     destinatarioId: selectedContact.id,
-                    conteudo: tempData.conteudo
+                    conteudo: tempData.conteudo,
+                    anexoUrl: attachmentToSend || undefined,
                 })
             });
 
@@ -297,6 +304,13 @@ function AdminChatContent() {
                                                 : 'bg-gray-800 text-white rounded-tl-sm'
                                             }`}
                                         >
+                                            {message.anexoUrl && (
+                                                <img
+                                                    src={message.anexoUrl}
+                                                    alt="Anexo"
+                                                    className="max-w-full max-h-60 rounded-xl mb-2 object-cover"
+                                                />
+                                            )}
                                             <p className="text-sm leading-relaxed">{message.conteudo}</p>
                                             <div className="flex items-center justify-end gap-1 mt-1">
                                                 <span className={`text-[10px] ${isCurrentUser ? 'text-black/60' : 'text-gray-400'}`}>
@@ -316,9 +330,42 @@ function AdminChatContent() {
                         </div>
 
                         {/* Input Area */}
-                        <form onSubmit={handleSendMessage} className="p-4 border-t border-white/5 bg-[#151515] flex gap-2 items-center">
+                        <form onSubmit={handleSendMessage} className="p-4 border-t border-white/5 bg-[#151515] flex flex-col gap-2">
+                            {pendingAttachment && (
+                                <div className="flex items-center gap-3 bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-xs text-gray-300">
+                                    <img src={pendingAttachment} alt="Prévia do anexo" className="w-10 h-10 rounded object-cover" />
+                                    <span className="flex-1 truncate">Imagem anexada pronta para envio</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setPendingAttachment(null)}
+                                        className="text-red-400 hover:underline"
+                                    >
+                                        Remover
+                                    </button>
+                                </div>
+                            )}
+                            <div className="flex gap-2 items-center">
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (!file) return;
+                                    const reader = new FileReader();
+                                    reader.onload = (ev) => {
+                                        const url = ev.target?.result;
+                                        if (typeof url === 'string') setPendingAttachment(url);
+                                    };
+                                    reader.readAsDataURL(file);
+                                    e.target.value = '';
+                                }}
+                            />
                             <button
                                 type="button"
+                                onClick={() => fileInputRef.current?.click()}
+                                aria-label="Anexar imagem"
                                 className="p-3 text-gray-400 hover:text-white transition-colors hover:bg-white/5 rounded-lg flex-shrink-0"
                             >
                                 <Paperclip className="w-5 h-5" />
@@ -333,11 +380,12 @@ function AdminChatContent() {
                             />
                             <button
                                 type="submit"
-                                disabled={!newMessage.trim()}
+                                disabled={!newMessage.trim() && !pendingAttachment}
                                 className="p-3 bg-primary text-black rounded-xl hover:bg-primary/90 transition-all disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0 shadow-[0_0_15px_rgba(0,202,202,0.3)] hover:shadow-[0_0_25px_rgba(0,202,202,0.5)]"
                             >
                                 <Send className="w-5 h-5" />
                             </button>
+                            </div>
                         </form>
                     </>
                 ) : (

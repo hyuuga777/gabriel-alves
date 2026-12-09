@@ -6,8 +6,8 @@ export async function middleware(request: NextRequest) {
     const session = await auth()
     const { pathname } = request.nextUrl
 
-    // Rotas psblicas
-    const publicRoutes = ['/', '/login', '/cadastro', '/assinar', '/contato', '/como-funciona', '/checkout', '/esqueci-senha']
+    // Rotas públicas
+    const publicRoutes = ['/', '/login', '/cadastro', '/assinar', '/contato', '/como-funciona', '/checkout', '/esqueci-senha', '/recuperar-senha']
     const isPublicRoute = publicRoutes.some(route => 
         route === '/' ? pathname === '/' : pathname.startsWith(route)
     )
@@ -23,7 +23,7 @@ export async function middleware(request: NextRequest) {
 
         // Redirecionamento baseado em role
         if (pathname === '/dashboard') {
-            if (userRole === 'ADMIN') {
+            if (userRole === 'ADMIN' || userRole === 'TREINADOR') {
                 return NextResponse.redirect(new URL('/admin/painel', request.url))
             }
             if (userRole === 'ALUNO') {
@@ -32,18 +32,18 @@ export async function middleware(request: NextRequest) {
         }
 
         // Proteção de rotas do admin
-        if (pathname.startsWith('/admin') && userRole !== 'ADMIN') {
+        if (pathname.startsWith('/admin') && userRole !== 'ADMIN' && userRole !== 'TREINADOR') {
             return NextResponse.redirect(new URL('/aluno/dashboard', request.url))
         }
 
         // Proteção de rotas do aluno
-        if (pathname.startsWith('/aluno') && userRole === 'ADMIN') {
+        if (pathname.startsWith('/aluno') && (userRole === 'ADMIN' || userRole === 'TREINADOR')) {
             return NextResponse.redirect(new URL('/admin/painel', request.url))
         }
 
         // Se está na home ou login/cadastro, redirecionar para dashboard apropriado
         if (pathname === '/' || pathname === '/login' || pathname === '/cadastro') {
-            if (userRole === 'ADMIN') {
+            if (userRole === 'ADMIN' || userRole === 'TREINADOR') {
                 return NextResponse.redirect(new URL('/admin/painel', request.url))
             }
             if (userRole === 'ALUNO') {

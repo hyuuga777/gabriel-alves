@@ -5,18 +5,22 @@ import { auth } from '@/lib/auth';
 export async function GET() {
     try {
         const session = await auth();
-        if (!session || session.user?.role !== 'ADMIN') {
+        if (!session?.user?.id || (session.user.role !== 'ADMIN' && session.user.role !== 'TREINADOR')) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
+
+        const trainerFilter = session.user.role === 'TREINADOR' ? { treinadorId: session.user.id } : {};
 
         // 1. KPIs
         // Alunos Ativos (com assinatura ativa)
         const activeStudents = await prisma.user.count({
             where: {
                 role: 'ALUNO',
+                ...trainerFilter,
                 assinaturas: {
                     some: {
-                        status: 'ATIVA'
+                        status: 'ATIVA',
+                        ...trainerFilter
                     }
                 }
             }
@@ -25,17 +29,22 @@ export async function GET() {
         // Receita Total (Soma de todos os pagamentos aprovados)
         const totalRevenueAgg = await prisma.pagamento.aggregate({
             _sum: { valor: true },
-            where: { status: 'approved' }
+            where: {
+                status: 'approved',
+                ...(session.user.role === 'TREINADOR' ? { assinatura: { treinadorId: session.user.id } } : {})
+            }
         });
         const totalRevenue = totalRevenueAgg._sum.valor || 0;
 
         // Avaliações Pendentes (Exemplo: Alunos sem avaliação nos últimos 30 dias)
-        // Como não há um campo "pendente", vamos contar quantos alunos não tiveram avaliação nos últimos 30 dias
         const thirtyDaysAgo = new Date();
         thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
         const studentsWithRecentEval = await prisma.avaliacao.findMany({
-            where: { createdAt: { gte: thirtyDaysAgo } },
+            where: {
+                createdAt: { gte: thirtyDaysAgo },
+                ...trainerFilter
+            },
             select: { alunoId: true },
             distinct: ['alunoId']
         });
@@ -44,34 +53,36 @@ export async function GET() {
         const pendingAssessments = await prisma.user.count({
             where: {
                 role: 'ALUNO',
+                ...trainerFilter,
                 id: { notIn: studentIdsWithRecentEval },
-                assinaturas: { some: { status: 'ATIVA' } }
+                assinaturas: { some: { status: 'ATIVA', ...trainerFilter } }
             }
         });
 
         // Mensalidades em Atraso (Simplificado: Assinaturas expiradas ou suspensas)
         const latePayments = await prisma.assinatura.count({
             where: {
-                status: { in: ['EXPIRADA', 'SUSPENSA'] }
+                status: { in: ['EXPIRADA', 'SUSPENSA'] },
+                ...trainerFilter
             }
         });
 
         // 2. Gráfico de Faturamento (6 meses)
-        const sixMonthsAgo = new Date();
-        sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+        const now = new Date();
+        const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
 
         const payments = await prisma.pagamento.findMany({
             where: {
                 status: 'approved',
-                createdAt: { gte: sixMonthsAgo }
+                createdAt: { gte: sixMonthsAgo },
+                ...(session.user.role === 'TREINADOR' ? { assinatura: { treinadorId: session.user.id } } : {})
             },
             orderBy: { createdAt: 'asc' }
         });
 
         const revenueChart = [];
         for (let i = 5; i >= 0; i--) {
-            const d = new Date();
-            d.setMonth(d.getMonth() - i);
+            const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
             const monthKey = d.toLocaleString('pt-BR', { month: 'short' });
             const name = monthKey.charAt(0).toUpperCase() + monthKey.slice(1);
             const targetMonth = d.getMonth();
@@ -87,16 +98,19 @@ export async function GET() {
         // 3. Atividades Recentes (Mix de Treinos, Pagamentos e Avaliações)
         const [recentWorkouts, recentPayments, recentEvaluations] = await Promise.all([
             prisma.treinoLog.findMany({
+                where: trainerFilter,
                 take: 5,
                 orderBy: { createdAt: 'desc' },
                 include: { aluno: { select: { name: true, avatar: true } } }
             }),
             prisma.pagamento.findMany({
+                where: session.user.role === 'TREINADOR' ? { assinatura: { treinadorId: session.user.id } } : undefined,
                 take: 5,
                 orderBy: { createdAt: 'desc' },
                 include: { assinatura: { include: { user: { select: { name: true, avatar: true } } } } }
             }),
             prisma.avaliacao.findMany({
+                where: trainerFilter,
                 take: 5,
                 orderBy: { createdAt: 'desc' },
                 include: { aluno: { select: { name: true, avatar: true } } }

@@ -2,9 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
-import { Menu, User } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import { AdminSidebar } from '@/components/admin-sidebar';
-import { MOCK_ALUNO } from '@/lib/mock-db';
 
 export default function AdminLayout({
     children,
@@ -14,22 +13,28 @@ export default function AdminLayout({
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const { data: session } = useSession();
 
-    const [adminName, setAdminName] = useState('Gabriel Alves');
+    const [adminName, setAdminName] = useState('');
 
     useEffect(() => {
-        const loadProfile = () => {
-            const saved = localStorage.getItem('admin_profile');
-            if (saved) {
-                try {
-                    const { name } = JSON.parse(saved);
-                    if (name) setAdminName(name);
-                } catch (e) { }
+        let active = true;
+        const loadProfile = async () => {
+            try {
+                const res = await fetch('/api/admin/config');
+                if (res.ok && active) {
+                    const data = await res.json();
+                    if (data.name) setAdminName(data.name);
+                }
+            } catch (e) {
+                console.error('Erro ao carregar perfil admin:', e);
             }
         };
-        
+
         loadProfile();
         window.addEventListener('adminProfileUpdated', loadProfile);
-        return () => window.removeEventListener('adminProfileUpdated', loadProfile);
+        return () => {
+            active = false;
+            window.removeEventListener('adminProfileUpdated', loadProfile);
+        };
     }, []);
 
     return (
@@ -56,7 +61,7 @@ export default function AdminLayout({
 
                     <div className="flex items-center gap-3">
                         <div className="text-right hidden sm:block">
-                            <p className="text-sm font-bold text-white leading-none">{adminName}</p>
+                            <p className="text-sm font-bold text-white leading-none">{adminName || session?.user?.name || 'Administrador'}</p>
                             <span className="text-xs text-gray-500 font-medium">Administrador</span>
                         </div>
                         <div className="w-9 h-9 border border-white/10 flex items-center justify-center overflow-hidden rounded-lg">

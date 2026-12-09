@@ -2,15 +2,19 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { auth } from '@/lib/auth';
 
-export async function GET() {
+export async function GET(req: Request) {
     try {
         const session = await auth();
-        if (!session || session.user?.role !== 'ADMIN') {
+        if (!session?.user?.id || (session.user.role !== 'ADMIN' && session.user.role !== 'TREINADOR')) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
+        const { searchParams } = new URL(req.url);
+        const showAll = searchParams.get('all') === 'true';
+
         const transactions = await prisma.pagamento.findMany({
-            take: 10,
+            where: session.user.role === 'TREINADOR' ? { assinatura: { treinadorId: session.user.id } } : undefined,
+            ...(showAll ? {} : { take: 10 }),
             orderBy: { createdAt: 'desc' },
             include: {
                 assinatura: {
@@ -40,12 +44,6 @@ export async function GET() {
 
     } catch (error) {
         console.error('Error fetching transactions:', error);
-
-        // Mock data
-        return NextResponse.json([
-            { id: '1', user: { name: 'João Silva', email: 'joao@example.com' }, plan: 'Mensal', amount: 89.90, status: 'approved', method: 'credit_card', date: new Date().toISOString() },
-            { id: '2', user: { name: 'Maria Souza', email: 'maria@example.com' }, plan: 'Trimestral', amount: 249.90, status: 'pending', method: 'pix', date: new Date(Date.now() - 86400000).toISOString() },
-            { id: '3', user: { name: 'Pedro Alves', email: 'pedro@example.com' }, plan: 'Mensal', amount: 89.90, status: 'rejected', method: 'credit_card', date: new Date(Date.now() - 172800000).toISOString() },
-        ]);
+        return NextResponse.json({ error: 'Não foi possível carregar as transações.' }, { status: 500 });
     }
 }

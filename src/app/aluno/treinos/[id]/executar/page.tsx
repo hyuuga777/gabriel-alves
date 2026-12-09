@@ -1,20 +1,41 @@
 'use client';
 
 import { Suspense, use, useState, useEffect } from 'react';
-import { useForm, useFieldArray } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { notFound, useRouter } from 'next/navigation';
-import { ChevronLeft, Info, CheckCircle2, Clock, Check } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { useRouter } from 'next/navigation';
+import { ChevronLeft, CheckCircle2, Clock, Check, Loader2 } from 'lucide-react';
+import Link from 'next/link';
 
-import { MOCK_TREINOS } from '@/lib/mock-db';
-import { ExecutarTreinoSchema, ExecutarTreinoData } from '@/lib/schemas';
-
-interface Props {
-    params: Promise<{ id: string }>;
+interface WorkoutExerciseItem {
+    id: string;
+    series: number;
+    repeticoes: string;
+    descanso: number;
+    observacoes?: string | null;
+    exercicio: {
+        nome: string;
+        videoUrl?: string | null;
+        instrucoes?: string | null;
+    };
 }
 
-export default function ExecutarTreinoWrapper({ params }: Props) {
+interface WorkoutData {
+    id: string;
+    nome: string;
+    descricao?: string | null;
+    exercicios: WorkoutExerciseItem[];
+}
+
+interface ExerciseInputState {
+    exercicioTreinoId: string;
+    nome: string;
+    carga: string;
+    repeticoes: string;
+    rpe: number;
+    notas: string;
+    concluido: boolean;
+}
+
+export default function ExecutarTreinoWrapper({ params }: { params: Promise<{ id: string }> }) {
     const resolvedParams = use(params);
     return (
         <Suspense fallback={<div className="min-h-screen bg-background flex text-white items-center justify-center">Carregando Treino...</div>}>
@@ -25,43 +46,47 @@ export default function ExecutarTreinoWrapper({ params }: Props) {
 
 function ExecutarTreino({ id }: { id: string }) {
     const router = useRouter();
+    const [workout, setWorkout] = useState<WorkoutData | null>(null);
+    const [items, setItems] = useState<ExerciseInputState[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [submitting, setSubmitting] = useState(false);
+    const [error, setError] = useState<string | null>(null);
     const [elapsedTime, setElapsedTime] = useState(0);
+    const [startedAt] = useState(() => new Date().toISOString());
     const [isFinished, setIsFinished] = useState(false);
 
-    const treino = MOCK_TREINOS.find(t => t.id === id);
+    useEffect(() => {
+        const loadWorkout = async () => {
+            setLoading(true);
+            setError(null);
+            try {
+                const res = await fetch(`/api/aluno/treinos/${id}`);
+                if (!res.ok) throw new Error('Treino não disponível.');
+                const data: WorkoutData = await res.json();
+                setWorkout(data);
+                setItems(
+                    (data.exercicios || []).map((ex) => ({
+                        exercicioTreinoId: ex.id,
+                        nome: ex.exercicio.nome,
+                        carga: '',
+                        repeticoes: ex.repeticoes || '',
+                        rpe: 7,
+                        notas: '',
+                        concluido: false,
+                    }))
+                );
+            } catch (err) {
+                setError(err instanceof Error ? err.message : 'Erro ao carregar treino.');
+            } finally {
+                setLoading(false);
+            }
+        };
+        void loadWorkout();
+    }, [id]);
 
-    if (!treino) {
-        notFound();
-    }
-
-    const { register, control, handleSubmit, watch, formState: { errors } } = useForm<ExecutarTreinoData>({
-        resolver: zodResolver(ExecutarTreinoSchema),
-        defaultValues: {
-            itens: treino.itens.map(item => ({
-                id: item.id,
-                // Caso houvesse log anterior, preencheríamos aqui. Mockando valores em branco (0)
-                carga: 0,
-                rpe: 5,
-                observacoes: '',
-                concluido: false
-            }))
-        }
-    });
-
-    const { fields } = useFieldArray({
-        control,
-        name: 'itens'
-    });
-
-    const watchItens = watch('itens');
-    const completedCount = watchItens ? watchItens.filter(item => item.concluido).length : 0;
-    const totalItens = fields.length;
-    const progressPercentage = (completedCount / totalItens) * 100;
-
-    // Simple Timer
     useEffect(() => {
         const timer = setInterval(() => {
-            setElapsedTime(prev => prev + 1);
+            setElapsedTime((prev) => prev + 1);
         }, 1000);
         return () => clearInterval(timer);
     }, []);
@@ -72,184 +97,154 @@ function ExecutarTreino({ id }: { id: string }) {
         return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
     };
 
-    const onSubmit = (data: ExecutarTreinoData) => {
-        console.log("=== RESUMO DO TREINO FINALIZADO ===");
-        console.log("Tempo transcorrido:", formatTime(elapsedTime));
-        console.log("Dados Registrados:", data);
-
-        setIsFinished(true);
-
-        // Simulando o Toast animado sem bibliotecas externas
-        setTimeout(() => {
-            router.push('/aluno/dashboard'); // Volta pro dashboard após 2.5s
-        }, 2500);
+    const handleFinish = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!workout) return;
+        setSubmitting(true);
+        setError(null);
+        try {
+            const res = await fetch('/api/aluno/treinos/log', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    treinoId: workout.id,
+                    treinoNome: workout.nome,
+                    dataInicio: startedAt,
+                    dataFim: new Date().toISOString(),
+                    exercicios: items,
+                }),
+            });
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}));
+                throw new Error(errData.error || 'Não foi possível registrar o treino.');
+            }
+            setIsFinished(true);
+            setTimeout(() => router.push('/aluno/dashboard'), 1500);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Erro ao finalizar treino.');
+        } finally {
+            setSubmitting(false);
+        }
     };
 
-    return (
-        <div className="min-h-screen bg-background text-foreground pb-32">
-            {/* Sticky Header com Timer e Barra de Progresso */}
-            <header className="sticky top-0 z-40 bg-background/95 backdrop-blur-xl border-b border-white/10 pt-4 pb-2 px-4 shadow-xl">
-                <div className="max-w-3xl mx-auto flex items-center justify-between mb-4">
-                    <button onClick={() => router.back()} className="text-gray-400 hover:text-white p-2 -ml-2 transition-colors">
-                        <ChevronLeft className="w-6 h-6" />
-                    </button>
-                    <div className="flex-1 text-center px-4">
-                        <h1 className="text-sm font-bold text-white line-clamp-1">{treino.titulo}</h1>
-                        <div className="flex items-center justify-center gap-1 mt-1 text-primary text-xs font-mono font-medium">
-                            <Clock className="w-3.5 h-3.5" />
-                            {formatTime(elapsedTime)}
-                        </div>
-                    </div>
-                    <div className="w-8" /> {/* Placeholder para equilibrar */}
-                </div>
+    if (loading) {
+        return (
+            <div className="min-h-screen bg-background text-white flex items-center justify-center gap-2">
+                <Loader2 className="w-5 h-5 animate-spin text-primary" />
+                Carregando treino...
+            </div>
+        );
+    }
 
-                {/* Barra de Progresso Line */}
-                <div className="max-w-3xl mx-auto mb-2">
-                    <div className="flex justify-between text-xs text-gray-400 mb-1.5 font-medium px-1">
-                        <span>Progresso</span>
-                        <span>{completedCount}/{totalItens} concluídos</span>
-                    </div>
-                    <div className="h-2 w-full bg-white/5 rounded-full overflow-hidden">
-                        <div
-                            className="h-full bg-primary transition-all duration-500 ease-out"
-                            style={{ width: `${progressPercentage}%` }}
-                        />
-                    </div>
+    if (error && !workout) {
+        return (
+            <div className="min-h-screen bg-background text-white flex flex-col items-center justify-center p-6 text-center gap-4">
+                <p className="text-red-400">{error}</p>
+                <Link href="/aluno/treinos" className="text-primary hover:underline">Voltar para Meus Treinos</Link>
+            </div>
+        );
+    }
+
+    if (!workout) return null;
+
+    if (isFinished) {
+        return (
+            <div className="min-h-screen bg-background text-white flex flex-col items-center justify-center p-6 text-center gap-4">
+                <CheckCircle2 className="w-16 h-16 text-green-400" />
+                <h1 className="text-2xl font-bold">Treino Concluído!</h1>
+                <p className="text-gray-400">Tempo total: {formatTime(elapsedTime)}. Redirecionando...</p>
+            </div>
+        );
+    }
+
+    const completedCount = items.filter((item) => item.concluido).length;
+    const progressPercentage = items.length > 0 ? (completedCount / items.length) * 100 : 0;
+
+    return (
+        <div className="min-h-screen bg-background text-foreground pb-24 px-6 py-8 max-w-4xl mx-auto">
+            <header className="mb-6 flex items-center justify-between">
+                <Link href={`/aluno/treinos/${id}`} className="inline-flex items-center text-sm text-gray-400 hover:text-white">
+                    <ChevronLeft className="w-4 h-4 mr-1" />
+                    Voltar
+                </Link>
+                <div className="flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-lg text-sm font-mono text-primary">
+                    <Clock className="w-4 h-4" />
+                    {formatTime(elapsedTime)}
                 </div>
             </header>
 
-            <main className="px-4 py-6 max-w-3xl mx-auto">
+            <h1 className="text-2xl font-bold text-white mb-2">{workout.nome}</h1>
+            <div className="w-full bg-white/5 h-2 rounded-full mb-8 overflow-hidden">
+                <div className="bg-primary h-full transition-all" style={{ width: `${progressPercentage}%` }} />
+            </div>
 
-                {/* Aviso Inicial UX */}
-                <div className="mb-6 bg-blue-500/10 border border-blue-500/20 text-blue-400/90 text-sm p-4 rounded-xl flex items-start gap-3">
-                    <Info className="w-5 h-5 shrink-0 mt-0.5" />
-                    <p>Anote as cargas precisas para acompanhar sua evolução no gráfico. Use o RPE (1-10) para medir seu nível de esforço na série.</p>
+            {error && (
+                <div className="mb-6 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+                    {error}
                 </div>
+            )}
 
-                <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-
-                    <div className="space-y-4">
-                        {fields.map((field, index) => {
-                            const originalExercicio = treino.itens[index];
-                            const isConcluido = watchItens?.[index]?.concluido;
-
-                            return (
-                                <motion.div
-                                    layout
-                                    key={field.id}
-                                    className={`rounded-2xl border transition-all duration-300 overflow-hidden ${isConcluido
-                                        ? 'bg-green-950/10 border-green-500/30 opacity-80'
-                                        : 'bg-[#111] border-white/10 shadow-lg'
-                                        }`}
-                                >
-                                    <div className="p-5">
-                                        {/* Cabecalho de cada Exercicio */}
-                                        <div className="flex justify-between items-start mb-4">
-                                            <div className="pr-4">
-                                                <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">
-                                                    {originalExercicio.exercicio.grupoMuscular}
-                                                </span>
-                                                <h3 className={`font-bold text-lg leading-tight transition-colors ${isConcluido ? 'text-green-400' : 'text-white'}`}>
-                                                    {originalExercicio.exercicio.nome}
-                                                </h3>
-                                                <p className="text-xs text-gray-400 mt-1">Séries: {originalExercicio.series} • Reps: {originalExercicio.repeticoes}</p>
-                                            </div>
-
-                                            {/* Checkbox de marcacao */}
-                                            <label className={`w-8 h-8 rounded-full border-2 flex items-center justify-center cursor-pointer flex-shrink-0 transition-colors ${isConcluido ? 'bg-green-500 border-green-500 text-black' : 'border-white/20 bg-black/40 hover:border-primary/50'
-                                                }`}>
-                                                <input
-                                                    type="checkbox"
-                                                    className="hidden"
-                                                    {...register(`itens.${index}.concluido`)}
-                                                />
-                                                {isConcluido && <Check className="w-5 h-5" />}
-                                            </label>
-                                        </div>
-
-                                        {/* Resumo da Observacao */}
-                                        {originalExercicio.observacoes && (
-                                            <div className="mb-4 text-xs bg-yellow-500/10 text-yellow-500 p-2.5 rounded-lg italic">
-                                                {originalExercicio.observacoes}
-                                            </div>
-                                        )}
-
-                                        {/* Inputs do Front (Carga e RPE) */}
-                                        <div className={`grid grid-cols-2 gap-4 transition-all ${isConcluido ? 'opacity-50 pointer-events-none grayscale' : ''}`}>
-                                            {/* Carga */}
-                                            <div>
-                                                <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Carga (kg)</label>
-                                                <div className="relative">
-                                                    <input
-                                                        type="number"
-                                                        step="0.1"
-                                                        placeholder="Ex: 20"
-                                                        className="w-full bg-black/50 border border-white/10 rounded-xl h-12 px-4 text-lg text-white placeholder-gray-600 focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/50 transition-all"
-                                                        {...register(`itens.${index}.carga` as const, { valueAsNumber: true })}
-                                                    />
-                                                </div>
-                                                {errors.itens?.[index]?.carga && (
-                                                    <p className="text-red-400 text-xs mt-1">{errors.itens[index]?.carga?.message}</p>
-                                                )}
-                                            </div>
-
-                                            {/* RPE */}
-                                            <div>
-                                                <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">RPE (1-10)</label>
-                                                <div className="relative">
-                                                    <input
-                                                        type="number"
-                                                        placeholder="Esforço"
-                                                        className="w-full bg-black/50 border border-white/10 rounded-xl h-12 px-4 text-lg text-white placeholder-gray-600 focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/50 transition-all"
-                                                        {...register(`itens.${index}.rpe` as const, { valueAsNumber: true })}
-                                                    />
-                                                </div>
-                                                {errors.itens?.[index]?.rpe && (
-                                                    <p className="text-red-400 text-xs mt-1">{errors.itens[index]?.rpe?.message}</p>
-                                                )}
-                                            </div>
-                                        </div>
-
-                                        {/* Observacao Aluno */}
-                                        <div className={`mt-4 transition-all ${isConcluido ? 'hidden' : 'block'}`}>
-                                            <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Comentários (Opcional)</label>
-                                            <textarea
-                                                rows={2}
-                                                placeholder="Senti incômodo, achei leve..."
-                                                className="w-full bg-black/50 border border-white/10 rounded-xl p-3 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/50 resize-none"
-                                                {...register(`itens.${index}.observacoes`)}
-                                            />
-                                        </div>
-
-                                    </div>
-                                </motion.div>
-                            );
-                        })}
-                    </div>
-
-                    {/* Fixed Bottom CTA for Submission */}
-                    <div className="fixed bottom-0 left-0 right-0 p-4 bg-background/90 backdrop-blur-xl border-t border-white/10 z-30">
-                        <div className="max-w-3xl mx-auto relative">
+            <form onSubmit={handleFinish} className="space-y-4">
+                {items.map((item, idx) => (
+                    <div key={item.exercicioTreinoId} className={`bg-[#111] border rounded-2xl p-5 space-y-4 ${item.concluido ? 'border-primary/40' : 'border-white/5'}`}>
+                        <div className="flex items-center justify-between gap-4">
+                            <h2 className="font-bold text-white text-lg">{item.nome}</h2>
                             <button
-                                type="submit"
-                                disabled={completedCount === 0 || isFinished}
-                                className={`w-full h-14 rounded-xl font-bold flex items-center justify-center transition-all ${isFinished
-                                    ? 'bg-green-500 text-black shadow-[0_0_30px_rgba(34,197,94,0.3)]'
-                                    : completedCount > 0
-                                        ? 'bg-primary text-black hover:bg-primary/90 shadow-[0_0_20px_var(--primary)]'
-                                        : 'bg-white/10 text-gray-500 cursor-not-allowed'
-                                    }`}
+                                type="button"
+                                onClick={() => setItems((prev) => prev.map((it, i) => i === idx ? { ...it, concluido: !it.concluido } : it))}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${item.concluido ? 'bg-primary text-black' : 'bg-white/5 text-gray-400'}`}
                             >
-                                {isFinished ? (
-                                    <span className="flex items-center gap-2"><CheckCircle2 className="w-5 h-5" /> Treino Salvo!</span>
-                                ) : (
-                                    `Finalizar Treino (${completedCount}/${totalItens})`
-                                )}
+                                <Check className="w-4 h-4" />
+                                {item.concluido ? 'Concluído' : 'Marcar'}
                             </button>
                         </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label className="text-xs text-gray-400 block mb-1">Carga (kg)</label>
+                                <input
+                                    type="number"
+                                    step="0.5"
+                                    value={item.carga}
+                                    onChange={(e) => setItems((prev) => prev.map((it, i) => i === idx ? { ...it, carga: e.target.value } : it))}
+                                    className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
+                                    placeholder="0"
+                                />
+                            </div>
+                            <div>
+                                <label className="text-xs text-gray-400 block mb-1">Repetições</label>
+                                <input
+                                    type="number"
+                                    value={item.repeticoes}
+                                    onChange={(e) => setItems((prev) => prev.map((it, i) => i === idx ? { ...it, repeticoes: e.target.value } : it))}
+                                    className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
+                                    placeholder="10"
+                                />
+                            </div>
+                            <div>
+                                <label className="text-xs text-gray-400 block mb-1">RPE (1-10)</label>
+                                <input
+                                    type="number"
+                                    min={1}
+                                    max={10}
+                                    value={item.rpe}
+                                    onChange={(e) => setItems((prev) => prev.map((it, i) => i === idx ? { ...it, rpe: Number(e.target.value) || 5 } : it))}
+                                    className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
+                                />
+                            </div>
+                        </div>
                     </div>
-                </form>
-            </main>
+                ))}
+
+                <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full bg-primary hover:bg-primary/90 text-black font-bold py-4 rounded-xl flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                    {submitting ? <Loader2 className="w-5 h-5 animate-spin" /> : <CheckCircle2 className="w-5 h-5" />}
+                    {submitting ? 'Salvando Treino...' : 'Finalizar Treino'}
+                </button>
+            </form>
         </div>
     );
 }

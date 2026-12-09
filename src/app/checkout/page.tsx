@@ -5,36 +5,99 @@ import { PublicNavbar } from '@/components/public-navbar';
 import { Footer } from '@/components/footer';
 import { motion } from 'framer-motion';
 import { Check, Lock, CreditCard, ShieldCheck } from 'lucide-react';
-import { Suspense, useState } from 'react';
+import { Suspense, useState, useEffect } from 'react';
+
+interface CheckoutPlan {
+    id: string;
+    nome: string;
+    preco: number;
+    intervalo: string;
+}
 
 function CheckoutContent() {
     const searchParams = useSearchParams();
     const router = useRouter();
-    const planId = searchParams.get('plan') || 'basic-mensal';
+    const planParam = searchParams.get('plan') || searchParams.get('planId') || '';
     const treinadorId = searchParams.get('treinadorId');
+    const [selectedPlan, setSelectedPlan] = useState<CheckoutPlan | null>(null);
+    const [loadingPlan, setLoadingPlan] = useState(true);
+    const [name, setName] = useState('');
+    const [email, setEmail] = useState('');
+    const [telefone, setTelefone] = useState('');
+    const [paymentMethod, setPaymentMethod] = useState<'credit_card' | 'pix'>('credit_card');
+    const [error, setError] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isSuccess, setIsSuccess] = useState(false);
 
-    const planDetails: Record<string, { name: string; price: number; period: string }> = {
-        'basic-mensal': { name: 'Plano Basic Mensal', price: 359.00, period: 'mês' },
-        'basic-semestral': { name: 'Plano Basic Semestral', price: 2010.00, period: 'semestre (equivalente a R$ 335,00/mês)' },
-        'ultra-mensal': { name: 'Plano Ultra Mensal', price: 432.00, period: 'mês' },
-        'ultra-semestral': { name: 'Plano Ultra Semestral', price: 2228.00, period: 'semestre (equivalente a R$ 380,00/mês)' },
-    };
-
-    const selectedPlan = planDetails[planId] || planDetails['basic-mensal'];
+    useEffect(() => {
+        const loadPlan = async () => {
+            setLoadingPlan(true);
+            try {
+                const res = await fetch('/api/plans');
+                if (res.ok) {
+                    const data: CheckoutPlan[] = await res.json();
+                    const list = Array.isArray(data) ? data : [];
+                    const found = list.find((p) => p.id === planParam) || list[0] || null;
+                    setSelectedPlan(found);
+                }
+            } catch (err) {
+                console.error('Erro ao carregar plano no checkout:', err);
+            } finally {
+                setLoadingPlan(false);
+            }
+        };
+        void loadPlan();
+    }, [planParam]);
 
     const handleConfirm = async () => {
+        setError(null);
+        if (!selectedPlan) {
+            setError('Nenhum plano válido selecionado.');
+            return;
+        }
+        if (!name.trim() || !email.trim() || !email.includes('@')) {
+            setError('Preencha nome completo e e-mail válido.');
+            return;
+        }
+
         setIsSubmitting(true);
-        // Simular processamento do pagamento
-        await new Promise(resolve => setTimeout(resolve, 2500));
-        setIsSubmitting(false);
-        setIsSuccess(true);
-        // Redirecionar após 3 segundos
-        setTimeout(() => {
-            router.push('/login?message=Sucesso! Sua assinatura foi confirmada. Acesse seu e-mail para definir sua senha.');
-        }, 4000);
+        try {
+            const res = await fetch('/api/checkout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: name.trim(),
+                    email: email.trim(),
+                    telefone: telefone.trim(),
+                    planId: selectedPlan.id,
+                    paymentMethod,
+                    treinadorId,
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Não foi possível concluir o pedido.');
+            setIsSuccess(true);
+            setTimeout(() => {
+                router.push('/login?message=Pedido registrado! Sua assinatura será ativada após a confirmação do pagamento.');
+            }, 3000);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Erro ao processar checkout.');
+        } finally {
+            setIsSubmitting(false);
+        }
     };
+
+    if (loadingPlan) {
+        return <div className="text-center text-muted-foreground py-12">Carregando plano...</div>;
+    }
+
+    if (!selectedPlan) {
+        return (
+            <div className="max-w-xl mx-auto glass p-8 rounded-2xl text-center">
+                <p className="text-muted-foreground">Nenhum plano disponível para contratação no momento.</p>
+            </div>
+        );
+    }
 
     if (isSuccess) {
         return (
@@ -71,11 +134,11 @@ function CheckoutContent() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="space-y-2">
                             <label className="text-xs uppercase tracking-wider font-bold text-muted-foreground">Nome Completo</label>
-                            <input type="text" className="w-full p-3 rounded-lg bg-input border border-border focus:ring-2 focus:ring-primary outline-none transition-all" placeholder="Seu nome" />
+                            <input value={name} onChange={(e) => setName(e.target.value)} type="text" className="w-full p-3 rounded-lg bg-input border border-border focus:ring-2 focus:ring-primary outline-none transition-all" placeholder="Seu nome" />
                         </div>
                         <div className="space-y-2">
                             <label className="text-xs uppercase tracking-wider font-bold text-muted-foreground">Email</label>
-                            <input type="email" className="w-full p-3 rounded-lg bg-input border border-border focus:ring-2 focus:ring-primary outline-none transition-all" placeholder="seu@email.com" />
+                            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" className="w-full p-3 rounded-lg bg-input border border-border focus:ring-2 focus:ring-primary outline-none transition-all" placeholder="seu@email.com" />
                         </div>
                         <div className="space-y-2">
                             <label className="text-xs uppercase tracking-wider font-bold text-muted-foreground">CPF</label>
@@ -83,7 +146,7 @@ function CheckoutContent() {
                         </div>
                         <div className="space-y-2">
                             <label className="text-xs uppercase tracking-wider font-bold text-muted-foreground">Celular</label>
-                            <input type="text" className="w-full p-3 rounded-lg bg-input border border-border focus:ring-2 focus:ring-primary outline-none transition-all" placeholder="(11) 99999-9999" />
+                            <input value={telefone} onChange={(e) => setTelefone(e.target.value)} type="text" className="w-full p-3 rounded-lg bg-input border border-border focus:ring-2 focus:ring-primary outline-none transition-all" placeholder="(11) 99999-9999" />
                         </div>
                     </div>
                 </div>
@@ -138,13 +201,21 @@ function CheckoutContent() {
                     </h2>
 
                     <div className="flex gap-4 mb-6">
-                        <button className="flex-1 py-4 border border-primary bg-primary/10 rounded-lg flex flex-col items-center justify-center gap-2">
-                            <CreditCard className="w-6 h-6 text-primary" />
-                            <span className="font-semibold text-primary uppercase text-xs tracking-widest">Cartão de Crédito</span>
+                        <button
+                            type="button"
+                            onClick={() => setPaymentMethod('credit_card')}
+                            className={`flex-1 py-4 border rounded-lg flex flex-col items-center justify-center gap-2 transition-colors ${paymentMethod === 'credit_card' ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-input/50 text-muted-foreground'}`}
+                        >
+                            <CreditCard className="w-6 h-6" />
+                            <span className="font-semibold uppercase text-xs tracking-widest">Cartão de Crédito</span>
                         </button>
-                        <button className="flex-1 py-4 border border-border bg-input/50 rounded-lg flex flex-col items-center justify-center gap-2 hover:bg-input transition-colors group">
+                        <button
+                            type="button"
+                            onClick={() => setPaymentMethod('pix')}
+                            className={`flex-1 py-4 border rounded-lg flex flex-col items-center justify-center gap-2 transition-colors group ${paymentMethod === 'pix' ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-input/50 text-muted-foreground'}`}
+                        >
                             <span className="text-2xl group-hover:scale-110 transition-transform">💠</span>
-                            <span className="font-medium text-muted-foreground uppercase text-xs tracking-widest">Pix (-5%)</span>
+                            <span className="font-medium uppercase text-xs tracking-widest">Pix (-5%)</span>
                         </button>
                     </div>
 
@@ -178,16 +249,22 @@ function CheckoutContent() {
 
                     <div className="flex justify-between mb-4 pb-4 border-b border-white/10">
                         <div>
-                            <p className="font-bold text-white">{selectedPlan.name}</p>
-                            <p className="text-xs text-muted-foreground">{selectedPlan.period}</p>
+                            <p className="font-bold text-white">{selectedPlan.nome}</p>
+                            <p className="text-xs text-muted-foreground">{selectedPlan.intervalo}</p>
                         </div>
-                        <p className="font-bold text-primary">R$ {selectedPlan.price.toFixed(2)}</p>
+                        <p className="font-bold text-primary">R$ {selectedPlan.preco.toFixed(2)}</p>
                     </div>
 
                     <div className="flex justify-between items-center text-xl font-bold mb-8">
                         <span>Total:</span>
-                        <span className="text-white">R$ {selectedPlan.price.toFixed(2)}</span>
+                        <span className="text-white">R$ {selectedPlan.preco.toFixed(2)}</span>
                     </div>
+
+                    {error && (
+                        <div className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
+                            {error}
+                        </div>
+                    )}
 
                     <ul className="space-y-3 mb-8">
                         <li className="flex items-center gap-2 text-sm text-muted-foreground">

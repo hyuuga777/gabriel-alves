@@ -34,7 +34,9 @@ export async function POST(req: Request) {
                         exercicioNome: ex.nome,
                         carga: ex.carga ? parseFloat(ex.carga) : null,
                         repeticoes: ex.repeticoes ? parseInt(ex.repeticoes) : null,
-                        concluido: ex.concluido
+                        rpe: ex.rpe ? parseInt(ex.rpe) : null,
+                        notas: typeof ex.notas === 'string' && ex.notas.trim() ? ex.notas.trim() : null,
+                        concluido: Boolean(ex.concluido)
                     }))
                 }
             }

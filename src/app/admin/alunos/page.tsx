@@ -34,6 +34,7 @@ export default function AdminAlunosPage() {
     const [filterStatus, setFilterStatus] = useState('Todos');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [formError, setFormError] = useState<string | null>(null);
 
     // Form states
     const [formData, setFormData] = useState({
@@ -54,12 +55,11 @@ export default function AdminAlunosPage() {
             const alunosData = await alunosRes.json();
             const planosData = await planosRes.json();
             
-            // Filter plans as requested: only 'Basic' and 'Ultra'
-            const filteredPlanos = planosData.filter((p: any) => 
-                p.nome === 'Basic' || p.nome === 'Ultra'
-            );
+            const filteredPlanos = Array.isArray(planosData)
+                ? planosData.filter((p: any) => p.ativo !== false)
+                : [];
             
-            setAlunos(alunosData);
+            setAlunos(Array.isArray(alunosData) ? alunosData : []);
             setPlanos(filteredPlanos);
         } catch (error) {
             console.error("Failed to fetch data:", error);
@@ -74,6 +74,7 @@ export default function AdminAlunosPage() {
 
     const handleCreateStudent = async (e: React.FormEvent) => {
         e.preventDefault();
+        setFormError(null);
         setIsSubmitting(true);
         try {
             const res = await fetch('/api/admin/users', {
@@ -85,14 +86,14 @@ export default function AdminAlunosPage() {
             if (res.ok) {
                 setFormData({ name: '', email: '', password: '', telefone: '', planoId: '' });
                 setIsModalOpen(false);
-                fetchData(); // Changed from fetchAlunos() to fetchData()
+                fetchData();
             } else {
-                const errorData = await res.json().catch(() => ({})); // Changed from response.json() to res.json()
+                const errorData = await res.json().catch(() => ({}));
                 throw new Error(errorData.error || 'Falha ao criar aluno');
             }
         } catch (error: any) {
             console.error(error);
-            alert(error.message || 'Erro ao criar aluno. Verifique os dados e tente novamente.');
+            setFormError(error.message || 'Erro ao criar aluno. Verifique os dados e tente novamente.');
         } finally {
             setIsSubmitting(false);
         }
@@ -106,7 +107,11 @@ export default function AdminAlunosPage() {
         const matchesName = aluno.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
                            aluno.email.toLowerCase().includes(searchTerm.toLowerCase());
         const status = aluno.assinatura?.status || 'INATIVO';
-        const matchesStatus = filterStatus === 'Todos' || status === filterStatus;
+        const matchesStatus =
+            filterStatus === 'Todos' ||
+            (filterStatus === 'EXPIRADA'
+                ? ['EXPIRADA', 'SUSPENSA', 'CANCELADA', 'INATIVO'].includes(status)
+                : status === filterStatus);
         return matchesName && matchesStatus;
     });
 
@@ -248,15 +253,30 @@ export default function AdminAlunosPage() {
 
             {/* Modal Novo Aluno */}
             {isModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-                    <div className="bg-[#111111] border border-white/10 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+                    onClick={() => !isSubmitting && setIsModalOpen(false)}
+                >
+                    <div
+                        className="bg-[#111111] border border-white/10 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}
+                    >
                         <div className="p-6 border-b border-white/5 flex justify-between items-center">
                             <h2 className="text-xl font-bold text-white">Novo Aluno</h2>
-                            <button onClick={() => setIsModalOpen(false)} className="text-gray-400 hover:text-white">
+                            <button
+                                type="button"
+                                onClick={() => { setFormError(null); setIsModalOpen(false); }}
+                                className="text-gray-400 hover:text-white"
+                            >
                                 <X className="w-6 h-6" />
                             </button>
                         </div>
                         <form onSubmit={handleCreateStudent} className="p-6 space-y-4">
+                            {formError && (
+                                <div className="bg-red-500/10 border border-red-500/20 text-red-400 text-xs p-3 rounded-lg">
+                                    {formError}
+                                </div>
+                            )}
                             <div>
                                 <label className="block text-sm font-medium text-gray-400 mb-1">Nome Completo</label>
                                 <input

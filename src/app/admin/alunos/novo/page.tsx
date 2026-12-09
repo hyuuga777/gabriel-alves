@@ -29,10 +29,9 @@ export default function NewStudentPage() {
                 if (response.ok) {
                     const data = await response.json();
                     
-                    // Filter plans as requested: only 'Basic' and 'Ultra'
-                    const filteredPlanos = data.filter((p: any) => 
-                        p.nome === 'Basic' || p.nome === 'Ultra'
-                    );
+                    const filteredPlanos = Array.isArray(data)
+                        ? data.filter((p: any) => p.ativo !== false)
+                        : [];
                     
                     setPlanos(filteredPlanos);
                 }

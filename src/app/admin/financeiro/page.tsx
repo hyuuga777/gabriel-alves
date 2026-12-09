@@ -10,26 +10,33 @@ export default function FinanceiroPage() {
     const [stats, setStats] = useState<any>(null);
     const [transactions, setTransactions] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [showAllTransactions, setShowAllTransactions] = useState(false);
 
     useEffect(() => {
         async function loadData() {
             setLoading(true);
+            setError(null);
             try {
                 const [statsRes, transRes] = await Promise.all([
                     fetch(`/api/admin/financeiro/stats?period=${selectedPeriod}`),
-                    fetch('/api/admin/financeiro/transactions')
+                    fetch(`/api/admin/financeiro/transactions${showAllTransactions ? '?all=true' : ''}`)
                 ]);
 
-                if (statsRes.ok) setStats(await statsRes.json());
-                if (transRes.ok) setTransactions(await transRes.json());
-            } catch (error) {
-                console.error("Erro ao carregar dados financeiros", error);
+                if (!statsRes.ok || !transRes.ok) {
+                    throw new Error('Não foi possível carregar os dados financeiros.');
+                }
+                setStats(await statsRes.json());
+                setTransactions(await transRes.json());
+            } catch (err) {
+                console.error("Erro ao carregar dados financeiros", err);
+                setError(err instanceof Error ? err.message : 'Erro ao carregar dados financeiros.');
             } finally {
                 setLoading(false);
             }
         }
         loadData();
-    }, [selectedPeriod]);
+    }, [selectedPeriod, showAllTransactions]);
 
     if (loading && !stats) {
         return <div className="p-8 text-center text-gray-500">Carregando dados financeiros...</div>;
@@ -160,9 +167,18 @@ export default function FinanceiroPage() {
 
                 {/* Recent Transactions */}
                 <div className="bg-[#111] border border-white/5 rounded-2xl p-6 flex flex-col">
-                    <h3 className="font-bold text-lg text-white mb-6">Transações Recentes</h3>
+                    <h3 className="font-bold text-lg text-white mb-6">
+                        {showAllTransactions ? 'Todas as Transações' : 'Transações Recentes'}
+                    </h3>
+                    {error && (
+                        <div className="mb-4 bg-red-500/10 border border-red-500/20 text-red-400 text-xs p-3 rounded-lg">
+                            {error}
+                        </div>
+                    )}
                     <div className="flex-1 overflow-y-auto pr-2 space-y-4 max-h-[300px] lg:max-h-none">
-                        {transactions.map((t) => (
+                        {transactions.length === 0 ? (
+                            <p className="text-sm text-gray-500 py-8 text-center">Nenhuma transação registrada.</p>
+                        ) : transactions.map((t) => (
                             <div key={t.id} className="flex items-center justify-between p-3 rounded-xl hover:bg-white/5 transition-colors border border-transparent hover:border-white/5">
                                 <div className="flex items-center gap-3">
                                     <div className={`w-10 h-10 rounded-full flex items-center justify-center ${t.status === 'approved' ? 'bg-green-500/10 text-green-400' :
@@ -188,8 +204,12 @@ export default function FinanceiroPage() {
                             </div>
                         ))}
                     </div>
-                    <button className="w-full mt-6 py-2 text-sm text-gray-400 hover:text-white transition-colors border-t border-white/5">
-                        Ver todas as transações
+                    <button
+                        type="button"
+                        onClick={() => setShowAllTransactions((prev) => !prev)}
+                        className="w-full mt-6 py-2 text-sm text-gray-400 hover:text-white transition-colors border-t border-white/5"
+                    >
+                        {showAllTransactions ? 'Mostrar apenas recentes' : 'Ver todas as transações'}
                     </button>
                 </div>
             </div>

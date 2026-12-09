@@ -9,45 +9,44 @@ export async function GET(req: Request) {
 
     try {
         const session = await auth();
-        if (!session || session.user?.role !== 'ADMIN') {
-            // Em dev, se falhar auth, poderiamos deixar passar ou retornar erro.
-            // Para não bloquear a visualização (já que o user está tendo problemas),
-            // vamos lançar erro para cair no catch e gerar mock, ou retornar 401.
-            // Se o user estiver logado mas sem role, é 401. 
-            // Se o erro for de conexão com BD no auth, cai no catch.
-            if (session && session.user?.role !== 'ADMIN') {
-                return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-            }
+        if (!session?.user?.id || (session.user.role !== 'ADMIN' && session.user.role !== 'TREINADOR')) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        // ... Lógica Real (Mantida igual) ...
+        const trainerSubFilter = session.user.role === 'TREINADOR' ? { treinadorId: session.user.id } : {};
+        const trainerPayFilter = session.user.role === 'TREINADOR' ? { assinatura: { treinadorId: session.user.id } } : {};
+
         // 1. Receita Total
         const totalRevenueAgg = await prisma.pagamento.aggregate({
             _sum: { valor: true },
-            where: { status: 'approved' }
+            where: { status: 'approved', ...trainerPayFilter }
         });
         const totalRevenue = totalRevenueAgg._sum.valor || 0;
 
         // 2. Assinantes Ativos
         const activeSubscribersCount = await prisma.assinatura.count({
-            where: { status: 'ATIVA' }
+            where: { status: 'ATIVA', ...trainerSubFilter }
         });
 
         // 3. MRR
         const activeSubscriptions = await prisma.assinatura.findMany({
-            where: { status: 'ATIVA' },
+            where: { status: 'ATIVA', ...trainerSubFilter },
             include: { plano: true }
         });
         let mrr = 0;
         activeSubscriptions.forEach(sub => {
             let price = sub.plano.preco;
-            if (sub.plano.intervalo === 'anual') price = price / 12;
-            else if (sub.plano.intervalo === 'trimestral') price = price / 3;
+            const intervalo = sub.plano.intervalo.toLowerCase();
+            if (intervalo === 'anual') price = price / 12;
+            else if (intervalo === 'semestral') price = price / 6;
+            else if (intervalo === 'trimestral') price = price / 3;
             mrr += price;
         });
 
         // 4. Ticket Médio
-        const approvedTransactionsCount = await prisma.pagamento.count({ where: { status: 'approved' } });
+        const approvedTransactionsCount = await prisma.pagamento.count({
+            where: { status: 'approved', ...trainerPayFilter }
+        });
         const ticketMedio = approvedTransactionsCount > 0 ? totalRevenue / approvedTransactionsCount : 0;
 
         // 5. Gráfico Real
@@ -97,43 +96,10 @@ export async function GET(req: Request) {
         return NextResponse.json({ totalRevenue, mrr, activeSubscribers: activeSubscribersCount, ticketMedio, chartData });
 
     } catch (error) {
-        console.error('Error fetching financial stats (using mock):', error);
-
-        // MOCK DINAMICO
-        // Gerar dados aleatórios baseados no periodo selecionado
-        let loops = 6;
-        let granularity = 'month';
-
-        if (period === '1m') { loops = 30; granularity = 'day'; }
-        else if (period === '3m') { loops = 3; granularity = 'month'; }
-        else if (period === '6m') { loops = 6; granularity = 'month'; }
-        else if (period === '1y') { loops = 12; granularity = 'month'; }
-
-        const mockChartData = [];
-        for (let i = loops - 1; i >= 0; i--) {
-            const d = new Date();
-            let name = '';
-
-            if (granularity === 'day') {
-                d.setDate(d.getDate() - i);
-                name = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-            } else {
-                d.setMonth(d.getMonth() - i);
-                const m = d.toLocaleString('pt-BR', { month: 'short' });
-                name = m.charAt(0).toUpperCase() + m.slice(1);
-            }
-
-            // Gerar valor aleatório entre 1000 e 5000
-            const value = Math.floor(Math.random() * (5000 - 1000 + 1)) + 1000;
-            mockChartData.push({ name, value });
-        }
-
-        return NextResponse.json({
-            totalRevenue: 15420.50,
-            mrr: 3850.00,
-            activeSubscribers: 145,
-            ticketMedio: 106.34,
-            chartData: mockChartData
-        });
+        console.error('Error fetching financial stats:', error);
+        return NextResponse.json(
+            { error: 'Não foi possível carregar os dados financeiros.' },
+            { status: 500 }
+        );
     }
 }

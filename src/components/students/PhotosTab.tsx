@@ -1,108 +1,121 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Camera, Image as ImageIcon, Calendar, Filter, Maximize2, Trash2, Layout, Plus, X } from 'lucide-react';
-import { useState, useRef, useEffect } from 'react';
+import { Camera, Image as ImageIcon, Calendar, Filter, Maximize2, Trash2, Layout, Plus, X, Loader2 } from 'lucide-react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 
-const PROGRESS_PHOTOS = [
-    { id: '1', date: '15 Mar, 2024', weight: '82.4 kg', type: 'Frente', url: 'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?q=80&w=400&auto=format&fit=crop' },
-    { id: '2', date: '15 Mar, 2024', weight: '82.4 kg', type: 'Lado', url: 'https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?q=80&w=400&auto=format&fit=crop' },
-    { id: '3', date: '01 Fev, 2024', weight: '83.8 kg', type: 'Frente', url: 'https://images.unsplash.com/photo-1534367507873-d2d7e24c798f?q=80&w=400&auto=format&fit=crop' },
-    { id: '4', date: '01 Fev, 2024', weight: '83.8 kg', type: 'Costas', url: 'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?q=80&w=400&auto=format&fit=crop' },
-    { id: '5', date: '10 Jan, 2024', weight: '85.5 kg', type: 'Frente', url: 'https://images.unsplash.com/photo-1526506118085-60ce8714f8c5?q=80&w=400&auto=format&fit=crop' },
-    { id: '6', date: '10 Jan, 2024', weight: '85.5 kg', type: 'Lado', url: 'https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?q=80&w=400&auto=format&fit=crop' },
-];
+interface EvolutionPhoto {
+    id: string;
+    date: string;
+    weight: string;
+    type: string;
+    url: string;
+}
 
 interface PhotosTabProps {
     studentId?: string;
 }
 
 export function PhotosTab({ studentId }: PhotosTabProps) {
-    const storageKey = `evolution_photos_${studentId || 'default'}`;
     const [selectedPhotos, setSelectedPhotos] = useState<string[]>([]);
-    const [photos, setPhotos] = useState(PROGRESS_PHOTOS);
+    const [photos, setPhotos] = useState<EvolutionPhoto[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [uploading, setUploading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
     const [isCompareOpen, setIsCompareOpen] = useState(false);
-    const [zoomedPhoto, setZoomedPhoto] = useState<any | null>(null);
+    const [zoomedPhoto, setZoomedPhoto] = useState<EvolutionPhoto | null>(null);
+    const [typeFilter, setTypeFilter] = useState<string>('Todos');
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const parsePhotoDate = (dateStr: string): number => {
-        if (dateStr === 'Hoje' || dateStr.toLowerCase().includes('hoje')) {
-            return Date.now();
-        }
-        const months: { [key: string]: number } = {
-            jan: 0, fev: 1, mar: 2, abr: 3, mai: 4, jun: 5,
-            jul: 6, ago: 7, set: 8, out: 9, nov: 10, dez: 11
-        };
-        
-        const cleanStr = dateStr.toLowerCase().replace(',', '');
-        const parts = cleanStr.split(' ');
-        if (parts.length === 3) {
-            const day = parseInt(parts[0], 10);
-            const month = months[parts[1]] !== undefined ? months[parts[1]] : 0;
-            const year = parseInt(parts[2], 10);
-            return new Date(year, month, day).getTime();
-        }
-        return 0;
+        const ts = Date.parse(dateStr);
+        return Number.isNaN(ts) ? 0 : ts;
+    };
+
+    const formatPhotoDate = (dateStr: string): string => {
+        const date = new Date(dateStr);
+        if (Number.isNaN(date.getTime())) return dateStr;
+        return date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
     };
 
     const selectedPhotoObjects = photos
         .filter(p => selectedPhotos.includes(p.id))
         .sort((a, b) => parsePhotoDate(a.date) - parsePhotoDate(b.date));
 
-    useEffect(() => {
-        const savedPhotos = localStorage.getItem(storageKey);
-        if (savedPhotos) {
-            try {
-                setPhotos(JSON.parse(savedPhotos));
-            } catch (e) {
-                console.error("Error parsing saved photos", e);
-            }
+    const fetchPhotos = useCallback(async () => {
+        if (!studentId) {
+            setPhotos([]);
+            setLoading(false);
+            return;
         }
-    }, [storageKey]);
+        setLoading(true);
+        setError(null);
+        try {
+            const res = await fetch(`/api/admin/users/${studentId}/photos`);
+            if (!res.ok) throw new Error('Falha ao carregar fotos');
+            const data = await res.json();
+            setPhotos(Array.isArray(data.photos) ? data.photos : []);
+        } catch (err) {
+            console.error(err);
+            setError('Não foi possível carregar as fotos do aluno.');
+            setPhotos([]);
+        } finally {
+            setLoading(false);
+        }
+    }, [studentId]);
+
+    useEffect(() => {
+        void fetchPhotos();
+    }, [fetchPhotos]);
 
     const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files && e.target.files[0]) {
+        if (e.target.files && e.target.files[0] && studentId) {
             const file = e.target.files[0];
             const reader = new FileReader();
 
-            reader.onload = (event) => {
+            reader.onload = async (event) => {
                 const base64Url = event.target?.result as string;
-                const newPhoto = {
-                    id: Math.random().toString(),
-                    date: 'Hoje',
-                    weight: 'Fictício kg',
-                    type: 'Nova Foto',
-                    url: base64Url
-                };
-                
-                setPhotos(prev => {
-                    const updated = [newPhoto, ...prev];
-                    // Save to localStorage keyed by student
-                    try {
-                        localStorage.setItem(storageKey, JSON.stringify(updated));
-                    } catch (err) {
-                        console.warn("Storage quota exceeded or error saving base64 to localStorage");
+                if (!base64Url) return;
+                setUploading(true);
+                setError(null);
+                try {
+                    const res = await fetch(`/api/admin/users/${studentId}/photos`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ url: base64Url, type: 'Evolução' }),
+                    });
+                    if (!res.ok) throw new Error('Erro ao salvar foto');
+                    const data = await res.json();
+                    if (data.photo) {
+                        setPhotos(prev => [data.photo, ...prev]);
                     }
-                    return updated;
-                });
+                } catch (err) {
+                    console.error(err);
+                    setError('Não foi possível salvar a foto no banco de dados.');
+                } finally {
+                    setUploading(false);
+                    if (fileInputRef.current) fileInputRef.current.value = '';
+                }
             };
 
             reader.readAsDataURL(file);
         }
     };
 
-    const handleDeletePhoto = (e: React.MouseEvent, id: string) => {
-        e.stopPropagation(); // Previne que selecione a foto
-        setPhotos(prev => {
-            const updated = prev.filter(p => p.id !== id);
-            try {
-                localStorage.setItem(storageKey, JSON.stringify(updated));
-            } catch (err) { }
-            return updated;
-        });
-
-        if (selectedPhotos.includes(id)) {
-            setSelectedPhotos(selectedPhotos.filter(p => p !== id));
+    const handleDeletePhoto = async (e: React.MouseEvent, id: string) => {
+        e.stopPropagation();
+        if (!studentId) return;
+        setError(null);
+        try {
+            const res = await fetch(`/api/admin/users/${studentId}/photos?photoId=${encodeURIComponent(id)}`, {
+                method: 'DELETE',
+            });
+            if (!res.ok) throw new Error('Erro ao excluir foto');
+            setPhotos(prev => prev.filter(p => p.id !== id));
+            setSelectedPhotos(prev => prev.filter(p => p !== id));
+        } catch (err) {
+            console.error(err);
+            setError('Não foi possível excluir a foto.');
         }
     };
 
@@ -137,16 +150,34 @@ export function PhotosTab({ studentId }: PhotosTabProps) {
                             Comparar Agora
                         </motion.button>
                     )}
-                    <button className="flex items-center gap-2 bg-white/5 border border-white/10 text-gray-300 px-6 py-3 rounded-2xl hover:bg-white/10 transition-all font-bold">
+                    <button
+                        type="button"
+                        onClick={() => setTypeFilter(prev => prev === 'Todos' ? 'Evolução' : 'Todos')}
+                        className="flex items-center gap-2 bg-white/5 border border-white/10 text-gray-300 px-6 py-3 rounded-2xl hover:bg-white/10 transition-all font-bold"
+                    >
                         <Filter className="w-5 h-5" />
-                        Filtrar
+                        {typeFilter === 'Todos' ? 'Filtrar: Todos' : `Filtro: ${typeFilter}`}
                     </button>
                 </div>
             </div>
 
+            {error && (
+                <div className="bg-red-500/10 border border-red-500/20 text-red-400 text-xs p-3 rounded-xl">
+                    {error}
+                </div>
+            )}
+
             {/* Photo Grid */}
+            {loading ? (
+                <div className="flex items-center justify-center py-12 text-gray-400 gap-2">
+                    <Loader2 className="w-5 h-5 animate-spin text-primary" />
+                    Carregando fotos...
+                </div>
+            ) : (
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4">
-                {photos.map((photo, i) => {
+                {photos
+                    .filter(p => typeFilter === 'Todos' || p.type === typeFilter)
+                    .map((photo, i) => {
                     const isSelected = selectedPhotos.includes(photo.id);
                     return (
                         <motion.div
@@ -167,7 +198,7 @@ export function PhotosTab({ studentId }: PhotosTabProps) {
                             <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-black/90 via-black/40 to-transparent">
                                 <div className="flex items-center gap-1.5 text-[10px] text-gray-300 font-bold uppercase tracking-widest mb-1">
                                     <Calendar className="w-3 h-3" />
-                                    {photo.date}
+                                    {formatPhotoDate(photo.date)}
                                 </div>
                                 <div className="flex justify-between items-end">
                                     <div>
@@ -225,6 +256,7 @@ export function PhotosTab({ studentId }: PhotosTabProps) {
                     <span className="text-[10px] text-gray-500 font-black uppercase tracking-[0.2em]">Adicionar</span>
                 </motion.div>
             </div>
+            )}
 
             {/* Modal de Comparação */}
             {isCompareOpen && selectedPhotoObjects.length === 2 && (

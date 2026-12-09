@@ -88,6 +88,12 @@ export default function StudentProfile({ params }: { params: Promise<{ id: strin
 
     const dataInicio = student.createdAt ? format(new Date(student.createdAt), "MMM yyyy", { locale: ptBR }) : 'N/A';
     const numTreinos = student.atribuicoes?.length || 0;
+    const diasRestantes = student.assinatura?.dataFim
+        ? Math.max(0, Math.ceil((new Date(student.assinatura.dataFim).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+        : null;
+    const taxaAdesao = typeof student.taxaAdesao === 'number' || typeof student.taxaAdesao === 'string'
+        ? student.taxaAdesao
+        : (student.treinoLogs?.length ? Math.min(100, Math.round((student.treinoLogs.length / 4) * 100)) : 0);
 
     return (
         <div className="min-h-screen bg-black text-white p-4 md:p-8 lg:p-12">
@@ -132,9 +138,9 @@ export default function StudentProfile({ params }: { params: Promise<{ id: strin
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
                 {[
                     { label: 'Treinos / Ativos', value: numTreinos, unit: 'programas', color: 'text-primary' },
-                    { label: 'Taxa Adesão', value: student.taxaAdesao || '94', unit: '%', color: 'text-green-400' },
+                    { label: 'Taxa Adesão', value: taxaAdesao, unit: '%', color: 'text-green-400' },
                     { label: 'Plano', value: student.assinatura?.plano?.nome || 'Nenhum', unit: '', color: 'text-blue-400' },
-                    { label: 'Dias Restantes', value: '15', unit: 'dias', color: 'text-yellow-500' },
+                    { label: 'Dias Restantes', value: diasRestantes !== null ? diasRestantes : '-', unit: diasRestantes !== null ? 'dias' : '', color: 'text-yellow-500' },
                 ].map((stat, i) => (
                     <motion.div 
                         key={stat.label}

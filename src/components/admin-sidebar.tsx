@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useState } from 'react';
 import {
     LayoutDashboard,
     Users,
@@ -29,6 +30,7 @@ interface AdminSidebarProps {
 
 export function AdminSidebar({ mobileMenuOpen, setMobileMenuOpen }: AdminSidebarProps) {
     const pathname = usePathname();
+    const [searchQuery, setSearchQuery] = useState('');
 
     const menuItems = [
         { name: "Dashboard", href: "/admin", icon: LayoutDashboard },
@@ -74,7 +76,10 @@ export function AdminSidebar({ mobileMenuOpen, setMobileMenuOpen }: AdminSidebar
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-[#00caca] transition-colors" />
                     <input
                         type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder="Buscar..."
+                        aria-label="Buscar no menu administrativo"
                         className="w-full bg-[#111111] border border-white/5 rounded-xl py-2 pl-10 pr-4 text-sm focus:outline-none focus:border-[#00caca]/50 transition-all text-gray-300 placeholder:text-gray-600"
                     />
                 </div>
@@ -82,7 +87,11 @@ export function AdminSidebar({ mobileMenuOpen, setMobileMenuOpen }: AdminSidebar
 
             {/* Navigation */}
             <nav className="flex-1 px-3 space-y-1 overflow-y-auto relative z-10 custom-scrollbar pb-8">
-                {menuItems.map((item) => {
+                {menuItems
+                    .filter((item) =>
+                        item.name.toLowerCase().includes(searchQuery.trim().toLowerCase())
+                    )
+                    .map((item) => {
                     const active = isActive(item.href);
                     return (
                         <Link

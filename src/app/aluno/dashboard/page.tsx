@@ -36,7 +36,6 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
-import { MOCK_ALUNO, MOCK_ASSINATURA, MOCK_TREINOS, MOCK_EVOLUCAO } from '@/lib/mock-db';
 
 // ── Animações ──────────────────────────────────────────────────────────────
 const container = { hidden: {}, show: { transition: { staggerChildren: 0.07 } } };
@@ -90,49 +89,65 @@ function GlassCard({
 export default function AlunoDashboard() {
   const { data: session } = useSession();
   const [profileData, setProfileData] = useState<any>(null);
+  const [dashStats, setDashStats] = useState<any>(null);
+  const [workouts, setWorkouts] = useState<any[]>([]);
+  const [evolutions, setEvolutions] = useState<any[]>([]);
 
   useEffect(() => {
-    fetch('/api/aluno/perfil')
-      .then(r => r.json())
-      .then(d => {
-        if (!d.error) setProfileData(d);
+    Promise.all([
+      fetch('/api/aluno/perfil').then(r => (r.ok ? r.json() : null)),
+      fetch('/api/aluno/dashboard').then(r => (r.ok ? r.json() : null)),
+      fetch('/api/aluno/treinos').then(r => (r.ok ? r.json() : [])),
+      fetch('/api/aluno/evolucao').then(r => (r.ok ? r.json() : [])),
+    ])
+      .then(([perfil, dash, treinos, evol]) => {
+        if (perfil && !perfil.error) setProfileData(perfil);
+        if (dash && !dash.error) setDashStats(dash);
+        if (Array.isArray(treinos)) setWorkouts(treinos);
+        if (Array.isArray(evol)) setEvolutions(evol);
       })
       .catch(console.error);
   }, []);
 
-  const pesoRecente = MOCK_EVOLUCAO[MOCK_EVOLUCAO.length - 1].peso;
-  const pesoAntigo = MOCK_EVOLUCAO[0].peso;
-  const diff = +(pesoRecente - pesoAntigo).toFixed(1);
+  const validWeightEvals = evolutions.filter((e) => typeof e.peso === 'number');
+  const pesoRecente = dashStats?.currentWeight || validWeightEvals[validWeightEvals.length - 1]?.peso || 0;
+  const diff = typeof dashStats?.weightDiff === 'number' ? dashStats.weightDiff : 0;
   const isLoss = diff < 0;
-  const proximoTreino = MOCK_TREINOS[0];
+  const proximoTreino = workouts[0] || null;
 
-  const assignedStatus = profileData?.assinatura?.status || MOCK_ASSINATURA.status;
-  const assignedPlan = profileData?.assinatura?.plano?.nome || MOCK_ASSINATURA.plano;
+  const assignedStatus = profileData?.assinatura?.status || 'INATIVO';
+  const assignedPlan = profileData?.assinatura?.plano?.nome || 'Sem plano';
 
   const badgeColors =
     assignedStatus === 'ATIVA'
       ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
       : 'bg-red-500/20 text-red-400 border-red-500/30';
 
-  // Dados do gráfico: últimas 6 evoluções
-  const chartData = [...MOCK_EVOLUCAO].slice(-6).map((p) => ({
+  const chartData = validWeightEvals.slice(-6).map((p) => ({
     data: new Date(p.data).toLocaleDateString('pt-BR', { month: 'short' }),
     peso: p.peso,
-    gordura: p.gorduraPercentual,
+    gordura: p.percentualGordura,
   }));
+
+  const nextDueDate = profileData?.assinatura?.dataFim
+    ? new Date(profileData.assinatura.dataFim).toLocaleDateString('pt-BR', {
+        day: '2-digit',
+        month: 'short',
+      })
+    : '-';
 
   const STATS = [
     {
       label: 'Treinos/Semana',
-      value: '4',
+      value: String(dashStats?.frequency ?? 0),
       sub: '/7 dias',
       Icon: Activity,
       color: '#7c3aed',
     },
     {
       label: 'Peso Atual',
-      value: String(pesoRecente),
-      sub: 'kg',
+      value: pesoRecente ? String(pesoRecente) : '-',
+      sub: pesoRecente ? 'kg' : '',
       Icon: Weight,
       color: '#3b82f6',
     },
@@ -145,10 +160,7 @@ export default function AlunoDashboard() {
     },
     {
       label: 'Próx. Cobrança',
-      value: new Date(MOCK_ASSINATURA.proximaCobranca).toLocaleDateString('pt-BR', {
-        day: '2-digit',
-        month: 'short',
-      }),
+      value: nextDueDate,
       sub: '',
       Icon: Calendar,
       color: '#f59e0b',
@@ -225,6 +237,7 @@ export default function AlunoDashboard() {
 
         {/* ── Próximo Treino Banner ── */}
         <motion.div variants={item}>
+          {proximoTreino ? (
           <Link href={`/aluno/treinos/${proximoTreino.id}`} className="block group">
             <div
               className="relative overflow-hidden rounded-2xl p-6 border border-violet-500/25 cursor-pointer transition-all duration-300 group-hover:border-violet-500/50 group-hover:scale-[1.01]"
@@ -241,8 +254,8 @@ export default function AlunoDashboard() {
                     <Target className="w-3.5 h-3.5" />
                     Seu Próximo Treino
                   </p>
-                  <h2 className="text-xl md:text-2xl font-black text-white mb-1">{proximoTreino.titulo}</h2>
-                  <p className="text-sm text-gray-400">{proximoTreino.descricao}</p>
+                  <h2 className="text-xl md:text-2xl font-black text-white mb-1">{proximoTreino.name}</h2>
+                  <p className="text-sm text-gray-400">{proximoTreino.description || 'Treino prescrito pelo seu treinador.'}</p>
                 </div>
                 <div className="w-14 h-14 rounded-2xl bg-violet-600 flex items-center justify-center shadow-[0_0_28px_rgba(124,58,237,0.5)] shrink-0 ml-4 group-hover:scale-110 transition-transform duration-300">
                   <Dumbbell className="w-7 h-7 text-white" />
@@ -250,6 +263,11 @@ export default function AlunoDashboard() {
               </div>
             </div>
           </Link>
+          ) : (
+            <GlassCard className="p-6">
+              <p className="text-sm text-gray-400">Nenhum treino atribuído no momento.</p>
+            </GlassCard>
+          )}
         </motion.div>
 
         {/* ── Gráfico Evolução ── */}
@@ -313,7 +331,9 @@ export default function AlunoDashboard() {
               </Link>
             </div>
             <div className="space-y-2">
-              {MOCK_TREINOS.map((treino, idx) => (
+              {workouts.length === 0 ? (
+                <p className="text-sm text-gray-500 py-4 text-center">Nenhum treino atribuído.</p>
+              ) : workouts.map((treino, idx) => (
                 <motion.div
                   key={treino.id}
                   initial={{ opacity: 0, x: -10 }}
@@ -327,8 +347,8 @@ export default function AlunoDashboard() {
                           <Dumbbell className="w-4 h-4 text-violet-400" />
                         </div>
                         <div>
-                          <h4 className="font-semibold text-white text-sm">{treino.titulo}</h4>
-                          <p className="text-xs text-gray-500">{treino.itens.length} exercícios</p>
+                          <h4 className="font-semibold text-white text-sm">{treino.name}</h4>
+                          <p className="text-xs text-gray-500">{treino.exercisesCount} exercícios</p>
                         </div>
                       </div>
                       <ChevronRight className="w-4 h-4 text-gray-500 group-hover:text-violet-400 group-hover:translate-x-0.5 transition-all duration-200" />
@@ -356,7 +376,13 @@ export default function AlunoDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {[...MOCK_EVOLUCAO].reverse().map((p, i) => (
+                  {validWeightEvals.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-6 text-center text-xs text-gray-500">
+                        Nenhuma avaliação registrada ainda.
+                      </td>
+                    </tr>
+                  ) : [...validWeightEvals].reverse().map((p, i) => (
                     <tr
                       key={i}
                       className="border-b border-white/5 hover:bg-white/3 transition-colors"

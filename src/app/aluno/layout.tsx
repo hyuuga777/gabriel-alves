@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
-import { Home, Dumbbell, MessageCircle, CreditCard, User, LogOut } from 'lucide-react';
+import { Home, Dumbbell, MessageCircle, CreditCard, User, LogOut, TrendingUp } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import AnamneseModal from '@/components/AnamneseModal';
 
@@ -13,6 +13,7 @@ export default function StudentLayout({ children }: { children: React.ReactNode 
     const tabs = [
         { name: 'Home', href: '/aluno/dashboard', icon: Home },
         { name: 'Treinos', href: '/aluno/treinos', icon: Dumbbell },
+        { name: 'Evolução', href: '/aluno/evolucao', icon: TrendingUp },
         { name: 'Chat', href: '/aluno/chat', icon: MessageCircle },
         { name: 'Gerenciar Plano', href: '/aluno/pagamentos', icon: CreditCard },
         { name: 'Perfil', href: '/aluno/perfil', icon: User },

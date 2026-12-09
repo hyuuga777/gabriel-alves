@@ -1,7 +1,6 @@
 import { auth } from "@/lib/auth.config";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/localDb";
 
 export async function GET(
     request: Request,
@@ -14,14 +13,6 @@ export async function GET(
         }
 
         const { id } = await params;
-
-        // Fallback for mock IDs
-        if (id.startsWith('mock-')) {
-            const db = getDb();
-            const localWorkout = db.workouts?.find((w: any) => w.id === id);
-            if (localWorkout) return NextResponse.json(localWorkout);
-            return new NextResponse("Mock workout not found", { status: 404 });
-        }
 
         const workout = await prisma.treino.findUnique({
             where: { id },
@@ -49,6 +40,9 @@ export async function GET(
 
         if (!workout) {
             return new NextResponse("Workout not found", { status: 404 });
+        }
+        if (session.user.role === 'TREINADOR' && workout.treinadorId !== session.user.id) {
+            return new NextResponse("Forbidden", { status: 403 });
         }
 
         // Format for the UI
@@ -84,24 +78,75 @@ export async function GET(
     }
 }
 
+export async function PUT(
+    request: Request,
+    { params }: { params: Promise<{ id: string }> }
+) {
+    try {
+        const session = await auth();
+        if (!session?.user?.id || (session.user.role !== 'ADMIN' && session.user.role !== 'TREINADOR')) {
+            return new NextResponse("Unauthorized", { status: 401 });
+        }
+
+        const { id } = await params;
+        const existing = await prisma.treino.findUnique({
+            where: { id },
+            select: { id: true, treinadorId: true },
+        });
+        if (!existing) {
+            return new NextResponse("Workout not found", { status: 404 });
+        }
+        if (session.user.role === 'TREINADOR' && existing.treinadorId !== session.user.id) {
+            return new NextResponse("Forbidden", { status: 403 });
+        }
+
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body !== 'object') {
+            return new NextResponse("Corpo inválido", { status: 400 });
+        }
+
+        const { nome, descricao, tipo } = body as Record<string, unknown>;
+        if (typeof nome !== 'string' || !nome.trim()) {
+            return new NextResponse("Nome é obrigatório", { status: 400 });
+        }
+
+        const updated = await prisma.treino.update({
+            where: { id },
+            data: {
+                nome: nome.trim(),
+                descricao: typeof descricao === 'string' ? descricao.trim() || null : undefined,
+                tipo: typeof tipo === 'string' && tipo.trim() ? tipo.trim() : undefined,
+            },
+        });
+
+        return NextResponse.json(updated);
+    } catch (error) {
+        console.error("[ADMIN_WORKOUT_PUT]", error);
+        return new NextResponse("Internal Error", { status: 500 });
+    }
+}
+
 export async function DELETE(
     request: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
         const session = await auth();
-        if (!session || (session.user.role !== 'ADMIN' && session.user.role !== 'TREINADOR')) {
+        if (!session?.user?.id || (session.user.role !== 'ADMIN' && session.user.role !== 'TREINADOR')) {
             return new NextResponse("Unauthorized", { status: 401 });
         }
 
         const { id } = await params;
 
-        if (id.startsWith('mock-')) {
-            const db = getDb();
-            db.workouts = db.workouts.filter((w: any) => w.id !== id);
-            const { saveDb } = await import("@/lib/localDb");
-            saveDb(db);
-            return NextResponse.json({ message: "Mock deleted" });
+        const existing = await prisma.treino.findUnique({
+            where: { id },
+            select: { id: true, treinadorId: true },
+        });
+        if (!existing) {
+            return new NextResponse("Workout not found", { status: 404 });
+        }
+        if (session.user.role === 'TREINADOR' && existing.treinadorId !== session.user.id) {
+            return new NextResponse("Forbidden", { status: 403 });
         }
 
         await prisma.treino.delete({

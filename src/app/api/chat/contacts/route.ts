@@ -1,4 +1,4 @@
-﻿import { NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { auth } from '@/lib/auth';
 
@@ -14,14 +14,16 @@ export async function GET() {
             where: { email: session.user.email }
         });
 
-        if (admin?.role !== 'ADMIN') {
+        if (!admin || (admin.role !== 'ADMIN' && admin.role !== 'TREINADOR')) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
-        // Buscar todos os alunos que tem mensagens ou são alunos ativos
-        // Para simplificar: buscar todos os alunos, e incluir a última mensagem
+        // Buscar todos os alunos do treinador (ou todos se ADMIN)
         const alunos = await prisma.user.findMany({
-            where: { role: 'ALUNO' },
+            where: {
+                role: 'ALUNO',
+                ...(admin.role === 'TREINADOR' ? { treinadorId: admin.id } : {}),
+            },
             select: {
                 id: true,
                 name: true,

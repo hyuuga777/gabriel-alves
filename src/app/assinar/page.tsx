@@ -1,66 +1,72 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { PublicNavbar } from '@/components/public-navbar';
 import { Footer } from '@/components/footer';
 import { motion } from 'framer-motion';
-import { Check, Star, Shield, Zap, ChevronDown } from 'lucide-react';
+import { Check, Star, Shield, Zap, ChevronDown, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 
-export default function AssinarPage() {
-    const [cycle, setCycle] = useState<'monthly' | 'quarterly' | 'annual'>('quarterly');
-    const [openFaq, setOpenFaq] = useState<number | null>(null);
+interface ApiPlan {
+    id: string;
+    nome: string;
+    descricao?: string | null;
+    preco: number;
+    intervalo: string;
+    recursos: string;
+    destaque?: boolean;
+    textoDestaque?: string | null;
+}
 
-    const plans = [
-        {
-            id: 'monthly',
-            name: 'Mensal',
-            price: 129.90,
-            period: '/mês',
-            description: 'Para quem quer flexibilidade total.',
-            features: [
-                'Treinos personalizados',
-                'Avaliação física básica',
-                'Suporte via chat (horário comercial)',
-                'Acesso ao app',
-            ],
-            highlight: false,
-        },
-        {
-            id: 'quarterly',
-            name: 'Trimestral',
-            price: 109.90,
-            period: '/mês',
-            total: '3x de R$ 109,90',
-            description: 'O equilíbrio ideal entre compromisso e resultado.',
-            features: [
-                'Tudo do plano Mensal',
-                'Avaliação física completa',
-                'Ajustes de treino quinzenais',
-                'Prioridade no suporte',
-                'Nutrição básica (guia)',
-            ],
-            highlight: true,
-            badge: 'MAIS POPULAR',
-        },
-        {
-            id: 'annual',
-            name: 'Anual',
-            price: 89.90,
-            period: '/mês',
-            total: '12x de R$ 89,90',
-            description: 'Transformação real e duradoura com o melhor valor.',
-            features: [
-                'Tudo do plano Trimestral',
-                'Avaliação com bioimpedância presencial (1x/ano)',
-                'Ajustes semanais ilimitados',
-                'Masterclass exclusiva mensal',
-                'Kit boas-vindas Team Alves',
-            ],
-            highlight: false,
-            badge: 'MELHOR VALOR',
-        },
-    ];
+export default function AssinarPage() {
+    const [openFaq, setOpenFaq] = useState<number | null>(null);
+    const [plans, setPlans] = useState<{
+        id: string;
+        name: string;
+        price: number;
+        period: string;
+        description: string;
+        features: string[];
+        highlight: boolean;
+        badge?: string | null;
+    }[]>([]);
+    const [loadingPlans, setLoadingPlans] = useState(true);
+
+    useEffect(() => {
+        const fetchPlans = async () => {
+            try {
+                const res = await fetch('/api/plans');
+                if (res.ok) {
+                    const data: ApiPlan[] = await res.json();
+                    const formatted = (Array.isArray(data) ? data : []).map((p) => {
+                        let features: string[] = [];
+                        try {
+                            const parsed = JSON.parse(p.recursos || '[]');
+                            features = Array.isArray(parsed) ? parsed.map(String) : [];
+                        } catch {
+                            features = p.recursos ? p.recursos.split(',').map((s) => s.trim()).filter(Boolean) : [];
+                        }
+                        return {
+                            id: p.id,
+                            name: p.nome,
+                            price: p.preco,
+                            period: `/${p.intervalo}`,
+                            description: p.descricao || '',
+                            features,
+                            highlight: Boolean(p.destaque),
+                            badge: p.textoDestaque,
+                        };
+                    });
+                    setPlans(formatted);
+                }
+            } catch (err) {
+                console.error('Erro ao carregar planos:', err);
+            } finally {
+                setLoadingPlans(false);
+            }
+        };
+        void fetchPlans();
+    }, []);
 
     const faqs = [
         {
@@ -110,6 +116,16 @@ export default function AssinarPage() {
                     </div>
 
                     {/* Cards de Preço */}
+                    {loadingPlans ? (
+                        <div className="flex justify-center py-12 text-muted-foreground gap-2">
+                            <Loader2 className="w-5 h-5 animate-spin text-primary" />
+                            Carregando planos...
+                        </div>
+                    ) : plans.length === 0 ? (
+                        <div className="max-w-2xl mx-auto text-center py-12 glass rounded-2xl p-8">
+                            <p className="text-muted-foreground">Nenhum plano disponível no momento.</p>
+                        </div>
+                    ) : (
                     <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-8 px-4">
                         {plans.map((plan, index) => (
                             <motion.div
@@ -136,9 +152,6 @@ export default function AssinarPage() {
                                 <div className="mb-8">
                                     <span className="text-4xl font-bold">R$ {plan.price.toFixed(2)}</span>
                                     <span className="text-muted-foreground">{plan.period}</span>
-                                    {plan.total && (
-                                        <p className="text-xs text-muted-foreground mt-1">Total: {plan.total}</p>
-                                    )}
                                 </div>
 
                                 <ul className="space-y-4 mb-8 flex-1">
@@ -162,6 +175,7 @@ export default function AssinarPage() {
                             </motion.div>
                         ))}
                     </div>
+                    )}
                 </section>
 
                 {/* Benefícios */}
